@@ -23,13 +23,6 @@ from matplotlib.ticker import FormatStrFormatter,EngFormatter
 from pandas import DataFrame, concat, read_csv
 import warnings
 from copy import deepcopy
-import jax as jx
-import jax.numpy as jxn
-from chex import dataclass as jaxdatclass
-import optax
-import jax.nn as jnn
-import jax.scipy.signal as jsig
-import jax.scipy.special as jsp
 from numba import njit
 from functools import partial
 from scipy.optimize import least_squares as leasts
