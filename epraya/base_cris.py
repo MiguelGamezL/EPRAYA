@@ -1087,7 +1087,7 @@ def Cristalfm(Hamer,Exp,relevance=1e-4):  #Function for finding the resonant fie
                             ttyp="Forbidden"
                         state1=Getlabel(basis1,slit,nlit,llit,0,Ham.I)
                         state2=Getlabel(basis2,slit,nlit,llit,0,Ham.I)
-                        esonants.append({'field': res.root,'inx': (i, j),'bainx': (basis1,basis2),'type': ttyp,'transition': f"{state1} <-> {state2}",'relevance': prob*gema})
+                        resonants.append({'field': res.root,'inx': (i, j),'bainx': (basis1,basis2),'type': ttyp,'transition': f"{state1} <-> {state2}",'relevance': prob*gema})
                         resfield.append(res.root)
                         intensy.append(prob*boltzman*gema)
                         relev.append(prob*gema)
