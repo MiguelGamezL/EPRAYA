@@ -1,6 +1,6 @@
 [project]
 name = "epraya"
-version = "0.1.51.1"
+version = "0.1.51.5"
 description = "Python package for EPR simulation"
 authors = [
     {name = "Epraya developers"}
