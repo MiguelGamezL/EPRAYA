@@ -55,6 +55,8 @@ Auxiliary functions
    Kronecker
    Pauli
    chaframe
+   Strainops
+   Strainwidth
    Rotationmat
    Rotmatrix
    Convtarray
@@ -77,6 +79,10 @@ Auxiliary functions
      - Calculates the Pauli matrices for the spin system.
    * - :doc:`epraya.chaframe <chaframe>`
      - Rotates the hamiltonian parameters to the right reference frame using the Euler angles.    
+   * - :doc:`epraya.Strainops <Strainops>`
+     - Derivatives of the hamiltonian with respect to the strained parameters.
+   * - :doc:`epraya.Strainwidth <Strainwidth>`
+     - Width of one transition due to the strains.
    * - :doc:`epraya.Rotationmat <Rotationmat>`
      - Creates the rotation matrix for the Lab to sample frame transformation.    
    * - :doc:`epraya.Rotmatrix <Rotmatrix>`

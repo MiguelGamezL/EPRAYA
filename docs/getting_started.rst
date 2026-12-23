@@ -49,6 +49,23 @@ But, how do you vary the values? This is where the container :doc:`Vary <Eva>` i
    
 After starting the process and finding the values that correspond to the experimental data, you can make other analysis of the data, like seeing the temperature variation with :doc:`Termal`, the angle dependance :doc:`Nrotate` or more, using the functions in the :doc:`special` category.
 
+Distributions of parameters (strain)
+------------------------------------
+
+In a real sample the parameters change a little from one center to another, and the lines get a width that depends on the orientation and on the transition. This is described with ``gStrain``, ``DStrain`` (D and E, in MHz) and ``AStrain`` (in MHz), that are the full widths at half maximum of independent gaussian distributions around the values of the container. The width of ``Hpp`` is added to them:
+
+>>> Ham, Exp, Vary = epr.Start()
+>>> Ham.S = 1
+>>> Ham.g = [2.0,2.0,2.0]
+>>> Ham.D = [800,80]
+>>> Ham.DStrain = [100,33]
+>>> Ham.Hpp = [1,0]
+>>> Exp.Freq = 9.5
+>>> Exp.Frange = [290,390]
+>>> B1,spc1 = epr.Powder(Ham,Exp)
+
+The number of values in ``gStrain`` and ``AStrain`` is the number of independent distributions: three for x, y and z, two for the perpendicular and parallel values, and one for the whole tensor. The calculation is of first order, so the distributions must be narrow compared with the changes in the levels: near an anticrossing, or for a transition that doesn't change with the parameter at first order, it is better to average several simulations. The field range must include the lines, since the resonances outside of it are not calculated. The strains work in :doc:`Powder`, :doc:`Eresonant`, :doc:`Mulpol`, :doc:`Music` and :doc:`Spectre`, and the fitting functions of NumPy keep them fixed. They are not available in the JAX functions.
+
 The JAX alternative
 -------------------
 

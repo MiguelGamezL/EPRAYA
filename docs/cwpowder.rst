@@ -20,8 +20,11 @@ Intensity and resonant fields functions
    Omegaparal
    Betaparal
    Nresina
+   Nresinaw
    Boltfactor
    Caltriangle
+   Caltrianglew
+   Trianglespec
 
 .. list-table::
    :widths: 25 75
@@ -43,10 +46,16 @@ Intensity and resonant fields functions
      - Wrap function for the parallel calculation of the resonant fields and intensities of the spectrum for multisystems.
    * - :doc:`epraya.Nresina <Nresina>`
      - Determinates the resonant fields and intensities of the spectrum using the expression for the first order perturbation limit.
+   * - :doc:`epraya.Nresinaw <Nresinaw>`
+     - Same calculation of Nresina with the width of each resonance due to the strains.
    * - :doc:`epraya.Boltfactor <Boltfactor>`
      - Calculates the Boltzmann distribution for the intensity.
    * - :doc:`epraya.Caltriangle <Caltriangle>`
      - Calculates the contribution of the resonant fields and their intensities in the final spectrum using a barycentral mesh of triangles.
+   * - :doc:`epraya.Caltrianglew <Caltrianglew>`
+     - Same calculation of Caltriangle with a width for each resonance.
+   * - :doc:`epraya.Trianglespec <Trianglespec>`
+     - Adds the resonances of all the orientations and gives them their line shape.
 
 
 Line profile functions
