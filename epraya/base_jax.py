@@ -1479,13 +1479,13 @@ def JNresina(Blist,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,Hpp,h2,hifi=Fal
     ntrans=jxn.sum(cross).astype(jxn.float64)
     #Scores for transition possibility
     Ktra=min(ktra or (2500 if hifi else 1000),cross.size)
-    scores=jxn.where(cross.reshape(-1),1.0,-1.0)
+    scores=jxn.where(cross.T.reshape(-1),1.0,-1.0) #Ordered by pair of levels, as in Nresina
     topv,idx=jx.lax.top_k(scores,Ktra)
     idx=jx.lax.stop_gradient(idx)
     valid=topv>0.0
     #Calculates intensity in just the crossings
-    fieldrange=idx//npairs     
-    pair=idx%npairs 
+    fieldrange=idx%cross.shape[0]
+    pair=idx//cross.shape[0]
     ii,jj=iidx[pair],jidx[pair]
     tk=t[fieldrange,pair]
     rk=res[fieldrange,pair]
