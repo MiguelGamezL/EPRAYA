@@ -744,9 +744,9 @@ def Jchaframe(Ham,Exp):
     Hpp=Array([0, 1], dtype=int32), eta=0.5, weight=0.0)
     '''
     Ham=JConvtarray(Ham)
-    tA=jxn.eye(3)*Ham.A
+    tA=Ham.A if jxn.ndim(Ham.A)==2 else jxn.eye(3)*Ham.A
     tQ=jxn.eye(3)*Ham.Q
-    tg=jxn.eye(3)*Ham.g
+    tg=Ham.g if jxn.ndim(Ham.g)==2 else jxn.eye(3)*Ham.g
     D2s=jxn.asarray([-Ham.D[0]/3+Ham.D[1],-Ham.D[0]/3-Ham.D[1],2*Ham.D[0]/3])
     tD=jxn.eye(3)*D2s
     rot=JRotationmat(Exp)
@@ -1038,12 +1038,13 @@ def JStevensrot(sx,sy,sz,s,Ham,dim,Exp):
     Stevens operators with all the terms in the same frame: k=2 from the D tensor rotated in Jchaframe,
     k=4 and k=6 built in the crystal frame and rotated in spin space with the same matrix.
     '''
-    H2=Ham.replace(Bk2=[0]*5,Bk4=[0]*9,Bk6=[0]*13)
+    # Bk2 takes precedence over D
+    H2=Ham.replace(Bk2=[0]*5,Bk4=[0]*9,Bk6=[0]*13,D=jxn.where(jxn.any(jxn.asarray(Ham.Bk2)!=0),0.0,Ham.D))
     H46=Ham.replace(D=jxn.zeros((3,3)))
     h2=JStevensO(sx,sy,sz,s,H2,dim)
     h46=JStevensO(sx,sy,sz,s,H46,dim)
     M=np.asarray(Rotationmat(Exp),float)           
-    if s>=2 and not np.allclose(M,np.eye(3)):
+    if s>=1 and not np.allclose(M,np.eye(3)):            # k=2 terms exist from S=1
         rv=Rotation.from_matrix(M).as_rotvec()
         Us=jexpm(-1j*(rv[0]*sx+rv[1]*sy+rv[2]*sz))
         U=jxn.kron(Us,jxn.eye(dim//Us.shape[0]))      # acts only on the electron spin

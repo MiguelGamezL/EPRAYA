@@ -988,9 +988,9 @@ def chaframe(Ham,Exp):
     '''
     Ham=Convtarray(Ham)
     D2s=np.asarray([-Ham.D[0]/3+Ham.D[1],-Ham.D[0]/3-Ham.D[1],2*Ham.D[0]/3])
-    tA=np.eye(3)*Ham.A
+    tA=Ham.A if np.ndim(Ham.A)==2 else np.eye(3)*Ham.A     # full (3,3) tensors are kept as given
     tQ=np.eye(3)*Ham.Q
-    tg=np.eye(3)*Ham.g
+    tg=Ham.g if np.ndim(Ham.g)==2 else np.eye(3)*Ham.g
     tD=np.eye(3)*D2s
     rot=Rotationmat(Exp)
     A1=(Rotmatrix(Exp.Aframe[0],Exp.Aframe[1],Exp.Aframe[2])@rot).T@tA@((Rotmatrix(Exp.Aframe[0],Exp.Aframe[1],Exp.Aframe[2]))@rot)
@@ -1400,11 +1400,13 @@ def Stevensrot(sx,sy,sz,s,Ham,dim,Exp):
     H2.Bk6=[0]*13
     H2.Bk2=[0]*5
     H46=deepcopy(Ham)
-    H46.D=np.zeros((3,3))     
+    H46.D=np.zeros((3,3))
+    if np.any(np.asarray(Ham.Bk2)):                     # Bk2 takes precedence over D
+        H2.D=np.zeros((3,3))
     h2=StevensO(sx,sy,sz,s,H2,dim)
     h46=StevensO(sx,sy,sz,s,H46,dim)
     M=Rotationmat(Exp)
-    if s>=2 and not np.allclose(M,np.eye(3)):
+    if s>=1 and not np.allclose(M,np.eye(3)):            # k=2 terms exist from S=1
         rv=Rotation.from_matrix(M).as_rotvec()
         Us=expm(-1j*(rv[0]*sx+rv[1]*sy+rv[2]*sz))
         U=np.kron(Us,np.eye(dim//Us.shape[0]))          # acts only on the electron spin
