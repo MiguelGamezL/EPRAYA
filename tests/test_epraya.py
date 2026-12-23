@@ -106,6 +106,16 @@ def test_grid_depends_on_every_frame():
     assert l2(a, b) < 0.03
 
 
+@pytest.mark.parametrize("jaxmode", [False, True])
+def test_powder_of_a_full_g_tensor(jaxmode):
+    """A (3,3) g tensor and its principal values are the same sample in a powder."""
+    g, R = np.array([1.95, 2.05, 2.20]), epr.Rotmatrix(30, 40, 20)
+    par = dict(S=0.5, Hpp=[2., 0.], Frange=[290, 360])
+    a = powder(*system(jaxmode, g=g, **par), 30, jaxmode)
+    b = powder(*system(jaxmode, g=R.T@np.diag(g)@R, **par), 30, jaxmode)
+    assert l2(a, b) < 0.03
+
+
 def test_sign_of_B43():
     """B43 -> -B43 is a rotation of 60 degrees around z: the powder spectrum does not change."""
     s = [powder(*system(S=2.5, g=np.array([2.]*3), D=np.array([-300., 0.]), Hpp=[3., 0.], Frange=[150, 550],

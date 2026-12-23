@@ -458,7 +458,7 @@ def Octants(Exp,Ham=None):
     Exp : Class or list
         Container (or list of containers) with the experimental conditions.
     Ham : Class or list
-        Container (or list of containers) with the Hamiltonian parameters, used for the Stevens terms.
+        Container (or list of containers) with the Hamiltonian parameters, used for the Stevens terms and the full (3,3) tensors.
     
     Returns
     -------
@@ -470,16 +470,22 @@ def Octants(Exp,Ham=None):
     off={'xy':False,'xz':False,'yz':False}
     probe=np.diag([1.0,2.0,4.0])
     rotated=False
-    for ex in Exps:
+    for num,ex in enumerate(Exps):
+        ha=Hams[num] if num<len(Hams) else Hams[0]
         M=np.asarray(Rotationmat(ex),dtype=float)
         rotated=rotated or not np.allclose(M,np.eye(3))
-        for fr in (ex.gframe,ex.Aframe,ex.Dframe,ex.Qframe):
+        for fr,name in ((ex.gframe,'g'),(ex.Aframe,'A'),(ex.Dframe,'D'),(ex.Qframe,'Q')):
             fr=np.asarray(fr,dtype=float)
             R=np.asarray(Rotmatrix(fr[0],fr[1],fr[2]),dtype=float)@M
-            T=R.T@probe@R
-            off['xy']|=bool(abs(T[0,1])>1e-6)
-            off['xz']|=bool(abs(T[0,2])>1e-6)
-            off['yz']|=bool(abs(T[1,2])>1e-6)
+            tensors=[probe]
+            if name in ('g','A') and np.ndim(getattr(ha,name,0.0))==2:      # full (3,3) tensor
+                full=np.asarray(getattr(ha,name),dtype=float)
+                tensors.append(full/max(np.abs(full).max(),1e-300))
+            for T in tensors:
+                T=R.T@T@R
+                off['xy']|=bool(max(abs(T[0,1]),abs(T[1,0]))>1e-6)
+                off['xz']|=bool(max(abs(T[0,2]),abs(T[2,0]))>1e-6)
+                off['yz']|=bool(max(abs(T[1,2]),abs(T[2,1]))>1e-6)
     for ha in Hams:
         if ha is None:
             continue
