@@ -1278,7 +1278,6 @@ def Music(Hamer,Exper,graph=True,table=True,relevance=1e-4):
                 Ham.Mulham[orka]=chaframe(Ham.Mulham[orka],Exp.Mexp[orka])
                 Pmatrixs[orka]=Pauli(Ham.Mulham[orka].S)
                 Pmatrixi[orka]=Pauli(Ham.Mulham[orka].I)
-                hzexx=np.asarray(beta*Hze(Pmatrixs[orka][0],Pmatrixs[orka][1],Pmatrixs[orka][2],Ham.Mulham[orka].g,[1,0,0],dimerq[orka]),dtype=complex)
                 hzexx=np.asarray(beta*Hze(Pmatrixs[orka][0],Pmatrixs[orka][1],Pmatrixs[orka][2],Ham.Mulham[orka].g,[1,0,0],dimerq[elka.index(orka)]),dtype=complex)
                 hzex+=Kroexpand(hzexx,elka.index(orka),dimerq)
                 hzeyy=np.asarray(beta*Hze(Pmatrixs[orka][0],Pmatrixs[orka][1],Pmatrixs[orka][2],Ham.Mulham[orka].g,[0,1,0],dimerq[elka.index(orka)]),dtype=complex)

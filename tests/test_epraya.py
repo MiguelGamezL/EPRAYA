@@ -149,6 +149,21 @@ def test_uncoupled_pair_in_a_crystal():
     assert np.allclose(both, one[0]+one[1], atol=1e-6*np.abs(both).max())
 
 
+def test_three_centres_in_any_order():
+    """Coupled pair plus an isolated centre: the numbering of the centres cannot change the crystal spectrum."""
+    out = []
+    for order, X in (([2.05, 2.1, 2.], "X1_2"), ([2., 2.05, 2.1], "X2_3")):
+        Ham, Exp, _ = epr.Start(3)
+        for i, g in enumerate(order, 1):
+            setattr(Ham, f"S{i}", .5)
+            setattr(Ham, f"g{i}", np.array([g]*3))
+        setattr(Ham, X, [300., 300., 500.])
+        Ham.Hpp1 = [0., 2.]
+        Exp.Freq, Exp.Frange, Exp.Points, Exp.Temperature = 9.43, [250, 400], 512, 300
+        out.append(epr.Music(Ham, Exp, graph=False, table=False)[1])
+    assert np.allclose(*out, atol=1e-6*np.abs(out[0]).max())
+
+
 @pytest.mark.parametrize("jaxmode", [False, True])
 def test_pair_hyperfine(jaxmode):
     X, A = [700., 700., 1000.], [150., 150., 300.]
