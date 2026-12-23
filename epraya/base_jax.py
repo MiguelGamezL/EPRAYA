@@ -936,9 +936,9 @@ def JStevensO(ssx,ssy,ssz,s,Ham,dim):
     bk2=jxn.asarray(Ham.Bk2,dtype=float)  
     usebk2=jxn.any(bk2!=0)
     B22=jxn.where(usebk2,bk2[0],(Ham.D[0,0]-Ham.D[1,1])/2)
-    B21=jxn.where(usebk2,bk2[1],Ham.D[0,2])
-    B20=jxn.where(usebk2,bk2[2],3*Ham.D[2,2]/2)
-    Bq21=jxn.where(usebk2,bk2[3],Ham.D[1,2])
+    B21=jxn.where(usebk2,bk2[1],2*Ham.D[0,2])
+    B20=jxn.where(usebk2,bk2[2],Ham.D[2,2]/2)
+    Bq21=jxn.where(usebk2,bk2[3],2*Ham.D[1,2])
     Bq22=jxn.where(usebk2,bk2[4],Ham.D[0,1])
     B44,B43,B42,B41,B40,Bq41,Bq42,Bq43,Bq44=Ham.Bk4
     B66,B65,B64,B63,B62,B61,B60,Bq61,Bq62,Bq63,Bq64,Bq65,Bq66=Ham.Bk6
@@ -972,11 +972,11 @@ def JStevensO(ssx,ssy,ssz,s,Ham,dim):
         for ris in range(0,len(k)):
             if (k[ris])==2:
                 #q=0
-                temp=B20*(3*ssz2-xs*eye)/3
+                temp=B20*(3*ssz2-xs*eye)
                 #q=1
-                temp+=B21*(ssx@ssz+ssz@ssx)
+                temp+=B21*0.5*(ssx@ssz+ssz@ssx)
                 #q=-1
-                temp+=Bq21*(ssy@ssz+ssz@ssy)
+                temp+=Bq21*0.5*(ssy@ssz+ssz@ssy)
                 #q=2
                 temp+=B22*0.5*(sxminus2+sxsum2)
                 #q=-2
@@ -986,9 +986,9 @@ def JStevensO(ssx,ssy,ssz,s,Ham,dim):
                 #q=0
                 temp=B40*((35*ssz4)-(((30*xs)-25)*ssz2)+(eye*((-6*xs)+(3*xs**2))))
                 #q=1
-                temp+=B41*(0.25)*((35*ssz3-(30*xs*ssz)+25*ssz)@(sxsum+sxminus)+(sxsum+sxminus)@(35*ssz3-(30*xs*ssz)+25*ssz))
+                temp+=B41*(0.25)*((7*ssz3-(3*xs+1)*ssz)@(sxsum+sxminus)+(sxsum+sxminus)@(7*ssz3-(3*xs+1)*ssz))
                 #q=-1
-                temp+=(-1j)*Bq41*(0.25)*((35*ssz3-(30*xs*ssz)+25*ssz)@(sxsum-sxminus)+(sxsum-sxminus)@(35*ssz3-(30*xs*ssz)+25*ssz))
+                temp+=(-1j)*Bq41*(0.25)*((7*ssz3-(3*xs+1)*ssz)@(sxsum-sxminus)+(sxsum-sxminus)@(7*ssz3-(3*xs+1)*ssz))
                 #q=2
                 temp+=B42*0.25*(((7*ssz2-xs*eye-5*eye)@(sxsum2+sxminus2))+((sxsum2+sxminus2)@(7*ssz2-xs*eye-5*eye)))
                 #q=-2
@@ -1006,13 +1006,13 @@ def JStevensO(ssx,ssy,ssz,s,Ham,dim):
                 #q=0
                 temp=B60*((231*ssz6)-(315*xs*ssz4)+735*ssz4+(105*xs*xs*ssz2)-(525*xs*ssz2)+(294*ssz2)-(5*xs**3*eye)+(40*xs**2*eye)-60*xs*eye)
                 #q=1
-                temp+=B61*0.25*(((231*ssz5)-(315*xs-735)*ssz3+(105*xs**2-525*xs+294)*ssz)@(sxsum+sxminus)+(sxsum+sxminus)@((231*ssz5)-(315*xs-735)*ssz3+(105*xs**2-525*xs+294)*ssz))
+                temp+=B61*0.25*((33*ssz5-(30*xs-15)*ssz3+(5*xs**2-10*xs+12)*ssz)@(sxsum+sxminus)+(sxsum+sxminus)@(33*ssz5-(30*xs-15)*ssz3+(5*xs**2-10*xs+12)*ssz))
                 #q=-1
-                temp+=(-1j)*Bq61*0.25*(((231*ssz5)-(315*xs-735)*ssz3+(105*xs**2-525*xs+294)*ssz)@(sxsum-sxminus)+(sxsum-sxminus)@((231*ssz5)-(315*xs-735)*ssz3+(105*xs**2-525*xs+294)*ssz))
+                temp+=(-1j)*Bq61*0.25*((33*ssz5-(30*xs-15)*ssz3+(5*xs**2-10*xs+12)*ssz)@(sxsum-sxminus)+(sxsum-sxminus)@(33*ssz5-(30*xs-15)*ssz3+(5*xs**2-10*xs+12)*ssz))
                 #q=2
                 temp+=0.25*B62*((33*ssz4-18*xs*ssz2-123*ssz2+(xs**2*eye)+10*xs*eye+102*eye)@(sxminus2+sxsum2)+(sxminus2+sxsum2)@(33*ssz4-18*xs*ssz2-123*ssz2+(xs**2*eye)+10*xs*eye+102*eye))
                 #q=-2
-                temp+=(-1j)*0.25*Bq62*((33*ssz4-18*xs*ssz2-123*ssz2+(xs**2*eye)+10*xs*eye+102*eye)@(sxminus2-sxsum2)+(sxminus2-sxsum2)@(33*ssz4-18*xs*ssz2-123*ssz2+(xs**2*eye)+10*xs*eye+102*eye))
+                temp+=(-1j)*0.25*Bq62*((33*ssz4-18*xs*ssz2-123*ssz2+(xs**2*eye)+10*xs*eye+102*eye)@(sxsum2-sxminus2)+(sxsum2-sxminus2)@(33*ssz4-18*xs*ssz2-123*ssz2+(xs**2*eye)+10*xs*eye+102*eye))
                 #q=3
                 temp+=B63*0.25*(((11*ssz3-(3*xs*ssz)-(59*ssz))@(sxminus3+sxsum3))+((sxminus3+sxsum3)@(11*ssz3-(3*xs*ssz)-(59*ssz))))
                 #q=-3
