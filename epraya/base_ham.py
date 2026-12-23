@@ -524,11 +524,11 @@ class Mulexco:
 
     Mexp: List[Eco]=dcfield(default_factory=list)
     def _parse_attr(self,name):
-        match=re.match(r"^(Freq|Points|Temperature|Fdirection|Frange|Sampleframe|Molframe|gframe|Aframe|Dframe|)(\d*)$",name)
+        match=re.match(r"^(Freq|Points|Temperature|Fdirection|Mwdirection|Frange|Sampleframe|Molframe|gframe|Aframe|Dframe|Qframe)(\d*)$",name)
         if match:
             attr=match.group(1)
             numstr=match.group(2)
-            idx=(int(num_str)-1) if numstr else 0
+            idx=(int(numstr)-1) if numstr else 0
             return "single",attr,idx
         return None,None,None
 

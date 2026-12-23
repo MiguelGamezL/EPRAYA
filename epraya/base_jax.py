@@ -2668,17 +2668,28 @@ def Jcalmulta(maham,Expe,Nucl1='None',Nucl2='None',M=70,hifi=False,ktra=None,nde
         hzex+=jxn.kron(hzex1,jxn.eye(dim2,dtype=complex))+jxn.kron(jxn.eye(dim1,dtype=complex),hzex2)
         hzey+=jxn.kron(hzey1,jxn.eye(dim2,dtype=complex))+jxn.kron(jxn.eye(dim1,dtype=complex),hzey2)
         hzez+=jxn.kron(hzez1,jxn.eye(dim2,dtype=complex))+jxn.kron(jxn.eye(dim1,dtype=complex),hzez2)
+        #Operators of each centre embedded in the product space (S1 x I1) x (S2 x I2)
+        uno,dos=jxn.eye(dim1,dtype=complex),jxn.eye(dim2,dtype=complex)
+        def Injt(ope,ds,di,centro):
+            ope=jxn.kron(jxn.kron(jxn.eye(ds,dtype=complex),ope),jxn.eye(di,dtype=complex))
+            return jxn.kron(ope,dos) if centro==1 else jxn.kron(uno,ope)
+        ds1,ds2=int(2*Ham1.S+1),int(2*Ham2.S+1)
+        Sj1=[Injt(o,1,dim1//ds1,1) for o in (sx1,sy1,sz1)]
+        Sj2=[Injt(o,1,dim2//ds2,2) for o in (sx2,sy2,sz2)]
+        Ij1=[Injt(o,ds1,dim1//ds1//int(2*Ham1.I+1),1) for o in (ix1,iy1,iz1)]
+        Ij2=[Injt(o,ds2,dim2//ds2//int(2*Ham2.I+1),2) for o in (ix2,iy2,iz2)]
+        def Bilin(P1,T12,P2):
+            return sum(T12[a,b]*(P1[a]@P2[b]) for a in range(3) for b in range(3))
         if Ham1.S>=1:
-            h1=h1+JStevensrot(sx1,sy1,sz1,Ham1.S,Ham1,dim,Exp1)
+            h1=h1+jxn.kron(JStevensrot(sx1,sy1,sz1,Ham1.S,Ham1,dim1,Exp1),dos)
         if Ham2.S>=1:
-            h1=h1+JStevensrot(sx2,sy2,sz2,Ham2.S,Ham2,dim,Exp2)
+            h1=h1+jxn.kron(uno,JStevensrot(sx2,sy2,sz2,Ham2.S,Ham2,dim2,Exp2))
         if Ham1.L!=0:
             h1=h1+JLorbit(sx1,sy1,sz1,Ham1.lc,dim,Ham1.L)
         if Ham2.L!=0:
             h1=h1+JLorbit(sx2,sy2,sz2,Ham2.lc,dim,Ham2.L)
         if Ham1.I!=0:
-            h1=h1+JHfi(sx1,sy1,sz1,ix1,iy1,iz1,Ham1.A,dim)
-            h1=h1+JQii(ix1,iy1,iz1,Ham1.Q,dim)
+            h1=h1+Bilin(Sj1,Ham1.A,Ij1)+Bilin(Ij1,Ham1.Q,Ij1)
             gnk=gnfactor(Nucl1)
             nhzex=jxn.asarray(betan*JNhze(Ham1.I,ix1,iy1,iz1,dim1,gnk,[1,0,0]),dtype=complex)
             nhzey=jxn.asarray(betan*JNhze(Ham1.I,ix1,iy1,iz1,dim1,gnk,[0,1,0]),dtype=complex)
@@ -2687,8 +2698,7 @@ def Jcalmulta(maham,Expe,Nucl1='None',Nucl2='None',M=70,hifi=False,ktra=None,nde
             hzey-=jxn.kron(nhzey,jxn.eye(dim2,dtype=complex))
             hzez-=jxn.kron(nhzez,jxn.eye(dim2,dtype=complex))
         if Ham2.I!=0:
-            h1=h1+JHfi(sx2,sy2,sz2,ix2,iy2,iz2,Ham2.A,dim)
-            h1=h1+JQii(ix2,iy2,iz2,Ham2.Q,dim)
+            h1=h1+Bilin(Sj2,Ham2.A,Ij2)+Bilin(Ij2,Ham2.Q,Ij2)
             gnk=gnfactor(Nucl2)
             nhzex=jxn.asarray(betan*JNhze(Ham2.I,ix2,iy2,iz2,dim2,gnk,[1,0,0]),dtype=complex)
             nhzey=jxn.asarray(betan*JNhze(Ham2.I,ix2,iy2,iz2,dim2,gnk,[0,1,0]),dtype=complex)
@@ -2699,15 +2709,15 @@ def Jcalmulta(maham,Expe,Nucl1='None',Nucl2='None',M=70,hifi=False,ktra=None,nde
         if jxn.any(maham.A1_2):
             Aref=jxn.asarray(maham.A1_2)/1000.0
             Aref=Aref*jxn.eye(3)
-            h1+=JHfi(sx1,sy1,sz1,ix2,iy2,iz2,Aref,dim)
+            h1+=Bilin(Sj1,Aref,Ij2)
         if jxn.any(maham.A2_1):
             Aref=jxn.asarray(maham.A2_1)/1000.0
             Aref=Aref*jxn.eye(3)
-            h1+=JHfi(sx2,sy2,sz2,ix1,iy1,iz1,Aref,dim)
+            h1+=Bilin(Sj2,Aref,Ij1)
         if jxn.any(maham.X1_2):
             Xref=jxn.asarray(maham.X1_2)/1000.0
             Xref=Xref*jxn.eye(3)
-            h1+=JIee(sx1,sy1,sz1,sx2,sy2,sz2,Xref,dim)
+            h1+=Bilin(Sj1,Xref,Sj2)
         h1=jxn.asarray(h1,dtype=complex)
         #For the total magnetic moment of the system
         stodx=np.zeros((dim,dim),dtype='complex')
@@ -2954,17 +2964,28 @@ def Jcalmusic(maham,Expe,Nucl1='None',Nucl2='None',hifi=False):
         hzex+=jxn.kron(hzex1,jxn.eye(dim2,dtype=complex))+jxn.kron(jxn.eye(dim1,dtype=complex),hzex2)
         hzey+=jxn.kron(hzey1,jxn.eye(dim2,dtype=complex))+jxn.kron(jxn.eye(dim1,dtype=complex),hzey2)
         hzez+=jxn.kron(hzez1,jxn.eye(dim2,dtype=complex))+jxn.kron(jxn.eye(dim1,dtype=complex),hzez2)
+        #Operators of each centre embedded in the product space (S1 x I1) x (S2 x I2)
+        uno,dos=jxn.eye(dim1,dtype=complex),jxn.eye(dim2,dtype=complex)
+        def Injt(ope,ds,di,centro):
+            ope=jxn.kron(jxn.kron(jxn.eye(ds,dtype=complex),ope),jxn.eye(di,dtype=complex))
+            return jxn.kron(ope,dos) if centro==1 else jxn.kron(uno,ope)
+        ds1,ds2=int(2*Ham1.S+1),int(2*Ham2.S+1)
+        Sj1=[Injt(o,1,dim1//ds1,1) for o in (sx1,sy1,sz1)]
+        Sj2=[Injt(o,1,dim2//ds2,2) for o in (sx2,sy2,sz2)]
+        Ij1=[Injt(o,ds1,dim1//ds1//int(2*Ham1.I+1),1) for o in (ix1,iy1,iz1)]
+        Ij2=[Injt(o,ds2,dim2//ds2//int(2*Ham2.I+1),2) for o in (ix2,iy2,iz2)]
+        def Bilin(P1,T12,P2):
+            return sum(T12[a,b]*(P1[a]@P2[b]) for a in range(3) for b in range(3))
         if Ham1.S>=1:
-            h1=h1+JStevensrot(sx1,sy1,sz1,Ham1.S,Ham1,dim,Exp1)
+            h1=h1+jxn.kron(JStevensrot(sx1,sy1,sz1,Ham1.S,Ham1,dim1,Exp1),dos)
         if Ham2.S>=1:
-            h1=h1+JStevensrot(sx2,sy2,sz2,Ham2.S,Ham2,dim,Exp2)
+            h1=h1+jxn.kron(uno,JStevensrot(sx2,sy2,sz2,Ham2.S,Ham2,dim2,Exp2))
         if Ham1.L!=0:
             h1=h1+JLorbit(sx1,sy1,sz1,Ham1.lc,dim,Ham1.L)
         if Ham2.L!=0:
             h1=h1+JLorbit(sx2,sy2,sz2,Ham2.lc,dim,Ham2.L)
         if Ham1.I!=0:
-            h1=h1+JHfi(sx1,sy1,sz1,ix1,iy1,iz1,Ham1.A,dim)
-            h1=h1+JQii(ix1,iy1,iz1,Ham1.Q,dim)
+            h1=h1+Bilin(Sj1,Ham1.A,Ij1)+Bilin(Ij1,Ham1.Q,Ij1)
             gnk=gnfactor(Nucl1)
             nhzex=jxn.asarray(betan*JNhze(Ham1.I,ix1,iy1,iz1,dim1,gnk,[1,0,0]),dtype=complex)
             nhzey=jxn.asarray(betan*JNhze(Ham1.I,ix1,iy1,iz1,dim1,gnk,[0,1,0]),dtype=complex)
@@ -2973,8 +2994,7 @@ def Jcalmusic(maham,Expe,Nucl1='None',Nucl2='None',hifi=False):
             hzey-=jxn.kron(nhzey,jxn.eye(dim2,dtype=complex))
             hzez-=jxn.kron(nhzez,jxn.eye(dim2,dtype=complex))
         if Ham2.I!=0:
-            h1=h1+JHfi(sx2,sy2,sz2,ix2,iy2,iz2,Ham2.A,dim)
-            h1=h1+JQii(ix2,iy2,iz2,Ham2.Q,dim)
+            h1=h1+Bilin(Sj2,Ham2.A,Ij2)+Bilin(Ij2,Ham2.Q,Ij2)
             gnk=gnfactor(Nucl2)
             nhzex=jxn.asarray(betan*JNhze(Ham2.I,ix2,iy2,iz2,dim2,gnk,[1,0,0]),dtype=complex)
             nhzey=jxn.asarray(betan*JNhze(Ham2.I,ix2,iy2,iz2,dim2,gnk,[0,1,0]),dtype=complex)
@@ -2985,15 +3005,15 @@ def Jcalmusic(maham,Expe,Nucl1='None',Nucl2='None',hifi=False):
         if jxn.any(maham.A1_2):
             Aref=jxn.asarray(maham.A1_2)/1000.0
             Aref=Aref*jxn.eye(3)
-            h1+=JHfi(sx1,sy1,sz1,ix2,iy2,iz2,Aref,dim)
+            h1+=Bilin(Sj1,Aref,Ij2)
         if jxn.any(maham.A2_1):
             Aref=jxn.asarray(maham.A2_1)/1000.0
             Aref=Aref*jxn.eye(3)
-            h1+=JHfi(sx2,sy2,sz2,ix1,iy1,iz1,Aref,dim)
+            h1+=Bilin(Sj2,Aref,Ij1)
         if jxn.any(maham.X1_2):
             Xref=jxn.asarray(maham.X1_2)/1000.0
             Xref=Xref*jxn.eye(3)
-            h1+=JIee(sx1,sy1,sz1,sx2,sy2,sz2,Xref,dim)
+            h1+=Bilin(Sj1,Xref,Sj2)
         h1=jxn.asarray(h1,dtype=complex)
         #For the total magnetic moment of the system
         stodx=np.zeros((dim,dim),dtype='complex')
