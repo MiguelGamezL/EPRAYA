@@ -1020,7 +1020,6 @@ def Cristalfm(Hamer,Exp,relevance=1e-4):  #Function for finding the resonant fie
     #Elist,Vlist=ERetrack(Blist,Elist,Vlist)
     maxvector=Vlist[-1]
     maxvector=Fieldframe(maxvector,Exp.Fdirection,Ham.S,Ham.I)
-    maxvector=epr.Fieldframe(maxvector,Exp.Fdirection,Ham.S,Ham.I)
     curvebasis=Assingstatestobasis(maxvector)
     #Cubic splines algorithm for the values
     splines=cubichers(Blist,Elist,axis=0)

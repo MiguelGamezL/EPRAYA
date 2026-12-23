@@ -138,6 +138,17 @@ def test_pair_zero_field_splitting(jaxmode):
     assert l2(a, b) < 0.01
 
 
+def test_uncoupled_pair_in_a_crystal():
+    """Two centres without coupling: Music must give the sum of the two separate crystals."""
+    g = [np.array([2.]*3), np.array([2.1]*3)]
+    Ham, Exp, _ = epr.Start(2)
+    Ham.S1, Ham.S2, Ham.g1, Ham.g2, Ham.Hpp1 = .5, .5, g[0], g[1], [0., 2.]
+    Exp.Freq, Exp.Frange, Exp.Points, Exp.Temperature = 9.43, [250, 420], 1024, 300
+    both = epr.Music(Ham, Exp, graph=False, table=False)[1]
+    one = [epr.Eresonant(*system(S=.5, g=x, Hpp=[0., 2.]), graph=False, table=False)[1] for x in g]
+    assert np.allclose(both, one[0]+one[1], atol=1e-6*np.abs(both).max())
+
+
 @pytest.mark.parametrize("jaxmode", [False, True])
 def test_pair_hyperfine(jaxmode):
     X, A = [700., 700., 1000.], [150., 150., 300.]
