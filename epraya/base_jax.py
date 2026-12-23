@@ -1887,7 +1887,8 @@ def Jorientblocks(P,iwas,jwas,kwas,dim,hifi=False,ktra=None,ndev=None):
     tlen=len(iwas)
     blk=csize*ndev
     plen=(blk-(tlen%blk))%blk
-    bi,bj,bk=[jxn.pad(v,(0,plen)).reshape(ndev,-1,csize) for v in (iwas,jwas,kwas)]
+    #Repeats the last orientation: a null direction gives a null Zeeman term and a NaN gradient
+    bi,bj,bk=[jxn.pad(v,(0,plen),mode='edge').reshape(ndev,-1,csize) for v in (iwas,jwas,kwas)]
     #Condition the process to have a K higher than the number of transitions
     while True:
         if ndev==1:
@@ -2706,15 +2707,15 @@ def Jcalmulta(maham,Expe,Nucl1='None',Nucl2='None',M=70,hifi=False,ktra=None,nde
             hzex-=jxn.kron(jxn.eye(dim1,dtype=complex),nhzex)
             hzey-=jxn.kron(jxn.eye(dim1,dtype=complex),nhzey)
             hzez-=jxn.kron(jxn.eye(dim1,dtype=complex),nhzez)
-        if jxn.any(maham.A1_2):
+        if np.any(maham.A1_2):
             Aref=jxn.asarray(maham.A1_2)/1000.0
             Aref=Aref*jxn.eye(3)
             h1+=Bilin(Sj1,Aref,Ij2)
-        if jxn.any(maham.A2_1):
+        if np.any(maham.A2_1):
             Aref=jxn.asarray(maham.A2_1)/1000.0
             Aref=Aref*jxn.eye(3)
             h1+=Bilin(Sj2,Aref,Ij1)
-        if jxn.any(maham.X1_2):
+        if np.any(maham.X1_2):
             Xref=jxn.asarray(maham.X1_2)/1000.0
             Xref=Xref*jxn.eye(3)
             h1+=Bilin(Sj1,Xref,Sj2)
@@ -3002,15 +3003,15 @@ def Jcalmusic(maham,Expe,Nucl1='None',Nucl2='None',hifi=False):
             hzex-=jxn.kron(jxn.eye(dim1,dtype=complex),nhzex)
             hzey-=jxn.kron(jxn.eye(dim1,dtype=complex),nhzey)
             hzez-=jxn.kron(jxn.eye(dim1,dtype=complex),nhzez)
-        if jxn.any(maham.A1_2):
+        if np.any(maham.A1_2):
             Aref=jxn.asarray(maham.A1_2)/1000.0
             Aref=Aref*jxn.eye(3)
             h1+=Bilin(Sj1,Aref,Ij2)
-        if jxn.any(maham.A2_1):
+        if np.any(maham.A2_1):
             Aref=jxn.asarray(maham.A2_1)/1000.0
             Aref=Aref*jxn.eye(3)
             h1+=Bilin(Sj2,Aref,Ij1)
-        if jxn.any(maham.X1_2):
+        if np.any(maham.X1_2):
             Xref=jxn.asarray(maham.X1_2)/1000.0
             Xref=Xref*jxn.eye(3)
             h1+=Bilin(Sj1,Xref,Sj2)
@@ -3245,12 +3246,12 @@ def Plotbriggs(Blis,expr,espc):
     plt.title('EPR Spectrum')
     plt.show()
     
-def Computejacobian(func,pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=None):
+def Computejacobian(func,pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=None,Nucl='None'):
     pflatj=jxn.array(pflat)
     nparam=len(pflatj)
     @jx.jit
     def Jacolumn(pflat_,tangent_):
-        _,col=jx.jvp(lambda p: func(p,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=K),(pflat_,),(tangent_,))
+        _,col=jx.jvp(lambda p: func(p,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=K,Nucl=Nucl),(pflat_,),(tangent_,))
         return col
     cols=[]
     for i in range(nparam):
@@ -3259,13 +3260,13 @@ def Computejacobian(func,pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hul
         cols.append(np.asarray(col))
     return np.column_stack(cols)
 
-def Residualsjax(pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=None):
+def Residualsjax(pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=None,Nucl='None'):
     pravals=unrav(pflat)
     Hat=Ham.replace(g=pravals.get('g',Ham.g),A=pravals.get('A',Ham.A),D=pravals.get('D',Ham.D),Q=pravals.get('Q',Ham.Q),Hpp=pravals.get('Hpp',Ham.Hpp))
     if mode=='p':
-        _,simul=JCalpowder(Hat,Exp,iwas,jwas,kwas,weight,hulk,hifi=True,ktra=K,ndev=1)
+        _,simul=JCalpowder(Hat,Exp,iwas,jwas,kwas,weight,hulk,Nucl,hifi=True,ktra=K,ndev=1)
     else:
-        _,simul,_,_,_,_,_=Calresonant(Hat,Exp,diagram=False,hifi=True,ktra=K)
+        _,simul,_,_,_,_,_=Calresonant(Hat,Exp,Nucl,diagram=False,hifi=True,ktra=K)
     #Change to L2 norm instead of maximum 
     normi=jxn.maximum(jxn.linalg.norm(simul),1e-8)
     norme=jxn.maximum(jxn.linalg.norm(expr),1e-8)
@@ -3290,17 +3291,17 @@ def Toconsiderset(pravals,Vary,J,residuals,tol=1e-6):
     return fixed|atlo|athi,span
 
 
-def BuildresJax(pravals,Ham,Exp,expr,Vary,mode,method,iwas=None,jwas=None,kwas=None,weight=None,hulk=None,success=True,message='',iterations=None,K=None):
+def BuildresJax(pravals,Ham,Exp,expr,Vary,mode,method,iwas=None,jwas=None,kwas=None,weight=None,hulk=None,success=True,message='',iterations=None,K=None,Nucl='None'):
     from jax.flatten_util import ravel_pytree
     pflat,unrav=ravel_pytree(pravals)
     Hat=Ham.replace(g=pravals.get('g',Ham.g),A=pravals.get('A',Ham.A),D=pravals.get('D',Ham.D),Q=pravals.get('Q',Ham.Q),Hpp=pravals.get('Hpp',Ham.Hpp))
     if mode=='p':
-        Blis,espc=JCalpowder(Hat,Exp,iwas,jwas,kwas,weight,hulk,hifi=True,ktra=K,ndev=1)
+        Blis,espc=JCalpowder(Hat,Exp,iwas,jwas,kwas,weight,hulk,Nucl,hifi=True,ktra=K,ndev=1)
     else:
-        Blis,espc,_,_,_,_,_=Calresonant(Hat,Exp,diagram=False,hifi=True,ktra=K)
+        Blis,espc,_,_,_,_,_=Calresonant(Hat,Exp,Nucl,diagram=False,hifi=True,ktra=K)
 
-    residuals=Residualsjax(pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=K)
-    J=Computejacobian(Residualsjax,pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=K)
+    residuals=Residualsjax(pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=K,Nucl=Nucl)
+    J=Computejacobian(Residualsjax,pflat,unrav,Ham,Exp,expr,mode,iwas,jwas,kwas,weight,hulk,K=K,Nucl=Nucl)
     active,span=Toconsiderset(pravals,Vary,J,residuals)
     free=~active
     n,p=len(residuals),J.shape[1]
@@ -3317,13 +3318,13 @@ def BuildresJax(pravals,Ham,Exp,expr,Vary,mode,method,iwas=None,jwas=None,kwas=N
     errdict=unrav(perr)
     return Fitresult(Ham=Hat,spc=espc,params=np.asarray(pflat),method=method,chi2=chi2,redchi2=redchi2,residuals=np.asarray(residuals),denochi=deno,variance=variance,paramerrors=perr,paramerrorsdict=errdict,success=success,message=message,iterations=iterations),Blis
 
-def Residualsjax2(pflat,unrav,Ham,Exp,expr,mode):
+def Residualsjax2(pflat,unrav,Ham,Exp,expr,mode,Nucl1='None',Nucl2='None',M=70):
     pravals=unrav(pflat)
     Hat=Ham.replace(g1=pravals.get('g1',Ham.g1),g2=pravals.get('g2',Ham.g2),A1=pravals.get('A1',Ham.A1),A2=pravals.get('A2',Ham.A2),D1=pravals.get('D1',Ham.D1),D2=pravals.get('D2',Ham.D2),Q1=pravals.get('Q1',Ham.Q1),Q2=pravals.get('Q2',Ham.Q2),Hpp=pravals.get('Hpp',Ham.Hpp))
     if mode=='p':
-        _,simul=JMulpol(Hat,Exp,graph=False,hifi=True,ktra=1000)
+        _,simul=JMulpol(Hat,Exp,Nucl1,Nucl2,M=M,graph=False,hifi=True,ktra=1000)
     elif mode=='c':
-        _,simul=JMusic(Hat,Exp,graph=False,hifi=True)
+        _,simul=JMusic(Hat,Exp,Nucl1,Nucl2,graph=False,hifi=True)
     #Change to L2 norm instead of maximum 
     normi=jxn.maximum(jxn.linalg.norm(simul),1e-8)
     norme=jxn.maximum(jxn.linalg.norm(expr),1e-8)
@@ -3331,17 +3332,17 @@ def Residualsjax2(pflat,unrav,Ham,Exp,expr,mode):
     snorm=simul/normi
     return snorm-enorm
 
-def BuildresJax2(pravals,Ham,Exp,expr,Vary,mode,method,success=True,message='',iterations=None):
+def BuildresJax2(pravals,Ham,Exp,expr,Vary,mode,method,success=True,message='',iterations=None,Nucl1='None',Nucl2='None',M=70):
     from jax.flatten_util import ravel_pytree
     pflat,unrav=ravel_pytree(pravals)
     Hat=Ham.replace(g1=pravals.get('g1',Ham.g1),g2=pravals.get('g2',Ham.g2),A1=pravals.get('A1',Ham.A1),A2=pravals.get('A2',Ham.A2),D1=pravals.get('D1',Ham.D1),D2=pravals.get('D2',Ham.D2),Q1=pravals.get('Q1',Ham.Q1),Q2=pravals.get('Q2',Ham.Q2),Hpp=pravals.get('Hpp',Ham.Hpp))
     if mode=='p':
-        Blis,espc=JMulpol(Hat,Exp,graph=False,hifi=True,ktra=1000)
+        Blis,espc=JMulpol(Hat,Exp,Nucl1,Nucl2,M=M,graph=False,hifi=True,ktra=1000)
     else:
-        Blis,espc=JMusic(Hat,Exp,graph=False,hifi=True)
-    residuals=Residualsjax2(pflat,unrav,Ham,Exp,expr,mode)
+        Blis,espc=JMusic(Hat,Exp,Nucl1,Nucl2,graph=False,hifi=True)
+    residuals=Residualsjax2(pflat,unrav,Ham,Exp,expr,mode,Nucl1,Nucl2,M)
     pj=jxn.array(pflat)
-    jac=jx.jit(lambda p,t: jx.jvp(lambda q: Residualsjax2(q,unrav,Ham,Exp,expr,mode),(p,),(t,))[1])
+    jac=jx.jit(lambda p,t: jx.jvp(lambda q: Residualsjax2(q,unrav,Ham,Exp,expr,mode,Nucl1,Nucl2,M),(p,),(t,))[1])
     J=np.column_stack([np.asarray(jac(pj,jxn.zeros_like(pj).at[i].set(1.0))) for i in range(len(pj))])
     active,span=Toconsiderset(pravals,Vary,J,residuals)
     free=~active
@@ -3599,10 +3600,12 @@ def Briggs(Hamer,Exp,Vary,expr,maximal=2000,eps=1e-11,mode='p',M=70,gtoler=1e-5,
               prev=(param,state)
               param,state,error,gnorm,nmax=updatenext(param,state,expr,K)
 	      #K to low for the fit
-              if float(nmax)>K:                          
+              if float(nmax)>K:
                   K=int(np.ceil(float(nmax)*1.5))+4
                   param,state=prev
                   continue
+              if not (np.isfinite(float(error)) and np.isfinite(float(gnorm))):
+                  raise FloatingPointError(f'The error or its gradient is not finite at step {step+1}. Check the initial parameters and the ranges in Vary.')
               if error<eps or gnorm<(gtoler)*error:
                   converged=True
                   break
@@ -3617,7 +3620,7 @@ def Briggs(Hamer,Exp,Vary,expr,maximal=2000,eps=1e-11,mode='p',M=70,gtoler=1e-5,
           Hat,praval=Fromsigtophy(param,Ham,Vary)
           Showparam(param,Vary)
           fitres,Blis=BuildresJax(praval,Hat,Exp,expr,Vary,mode,method='Adam',iwas=iwas,jwas=jwas,kwas=kwas,weight=weight,hulk=hulk,
-                                success=False,message='Interrupted by user',iterations=step,K=K)
+                                success=False,message='Interrupted by user',iterations=step,K=K,Nucl=Nucl)
           result['Ham']=fitres.Ham
           result['fit']=fitres
           print(f"\nchi2 = {fitres.chi2:.5e} | chi2 residual = {fitres.redchi2:.5e}")
@@ -3630,7 +3633,7 @@ def Briggs(Hamer,Exp,Vary,expr,maximal=2000,eps=1e-11,mode='p',M=70,gtoler=1e-5,
       Hat,praval=Fromsigtophy(param,Ham,Vary)
       Showparam(param,Vary)
       fitres,Blis=BuildresJax(praval,Hat,Exp,expr,Vary,mode,method='Adam',iwas=iwas,jwas=jwas,kwas=kwas,weight=weight,hulk=hulk,
-                                success=converged,message='Converged' if converged else 'Maximum iterations reached',iterations=step,K=K)
+                                success=converged,message='Converged' if converged else 'Maximum iterations reached',iterations=step,K=K,Nucl=Nucl)
       
       result['Ham']=fitres.Ham
       result['fit']=fitres
@@ -3727,9 +3730,9 @@ def Briggs(Hamer,Exp,Vary,expr,maximal=2000,eps=1e-11,mode='p',M=70,gtoler=1e-5,
       def Errorcost2(params,exper):
           Hame,_=Fromsigtophy2(params,SHam,Vary)
           if mode=='p':
-              _,simul=JMulpol(Hame,dExp,graph=False,ktra=1000)
+              _,simul=JMulpol(Hame,dExp,Nucl1,Nucl2,M=M,graph=False,ktra=1000)
           elif mode=='c':
-              _,simul=JMusic(Hame,dExp,graph=False)
+              _,simul=JMusic(Hame,dExp,Nucl1,Nucl2,graph=False)
           #Change to L2 norm instead of maximum 
           normi=jxn.maximum(jxn.linalg.norm(simul),1e-8)
           norme=jxn.maximum(jxn.linalg.norm(exper),1e-8)
@@ -3749,6 +3752,8 @@ def Briggs(Hamer,Exp,Vary,expr,maximal=2000,eps=1e-11,mode='p',M=70,gtoler=1e-5,
       try:
           while step<(maximal):
               param,state,error,gnorm=updatenext(param,state,expr)
+              if not (np.isfinite(float(error)) and np.isfinite(float(gnorm))):
+                  raise FloatingPointError(f'The error or its gradient is not finite at step {step+1}. Check the initial parameters and the ranges in Vary.')
               if error<eps or gnorm<(gtoler)*error:
                   converged=True
                   break
@@ -3763,7 +3768,7 @@ def Briggs(Hamer,Exp,Vary,expr,maximal=2000,eps=1e-11,mode='p',M=70,gtoler=1e-5,
           Hat,praval=Fromsigtophy2(param,Ham,Vary)
           Showparam2(param,Vary)
           fitres,Blis=BuildresJax2(praval,Hat,Exp,expr,Vary,mode,method='Adam',
-                                success=False,message='Interrupted by user',iterations=step)
+                                success=False,message='Interrupted by user',iterations=step,Nucl1=Nucl1,Nucl2=Nucl2,M=M)
           result['Ham']=fitres.Ham
           result['fit']=fitres
           print(f"\nchi2 = {fitres.chi2:.5e} | chi2 residual = {fitres.redchi2:.5e}")
@@ -3776,7 +3781,7 @@ def Briggs(Hamer,Exp,Vary,expr,maximal=2000,eps=1e-11,mode='p',M=70,gtoler=1e-5,
       Hat,praval=Fromsigtophy2(param,Ham,Vary)
       Showparam2(param,Vary)
       fitres,Blis=BuildresJax2(praval,Hat,Exp,expr,Vary,mode,method='Adam',
-                                success=converged,message='Converged' if converged else 'Maximum iterations reached',iterations=step)
+                                success=converged,message='Converged' if converged else 'Maximum iterations reached',iterations=step,Nucl1=Nucl1,Nucl2=Nucl2,M=M)
       
 
       result['Ham']=fitres.Ham
@@ -3820,7 +3825,7 @@ def containeigh_jvp(hifi,epse,primals,tangents):
     scale=jxn.linalg.norm(A)
     #Scale of the perturbation, lower than the hamiltonian 
     eps1=epse*scale*jxn.finfo(A.dtype).eps
-    eps=jxn.where(hifi,eps1*1e-2,eps1*1.0)
+    eps=jxn.maximum(jxn.where(hifi,eps1*1e-2,eps1*1.0),1e-12) #Not zero, even for a null matrix
     #Hermitic condition
     dAh=0.5*(dA+jxn.swapaxes(dA,-1,-2).conj())
     vH=jxn.swapaxes(v,-1,-2).conj()

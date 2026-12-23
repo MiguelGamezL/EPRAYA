@@ -6,6 +6,7 @@ constructions of the operators, or with symmetries that the spectrum must fulfil
 import numpy as np
 import pytest
 import jax
+import matplotlib.pyplot as plt
 import epraya as epr
 from scipy import constants as cte
 jax.config.update("jax_enable_x64", True)
@@ -199,3 +200,53 @@ def test_numbered_experiment_attributes():
     Exp.Freq1 = 9.5
     Exp.Sampleframe2 = [10, 30, 0]
     assert Exp.Mexp[0].Freq == 9.5 and list(Exp.Mexp[1].Sampleframe) == [10, 30, 0]
+
+
+def briggs(Ham, Exp, Vary, data, **kw):
+    """Fit with ADAM without showing the final figure."""
+    show, plt.show = plt.show, lambda *a, **k: None
+    try:
+        return epr.Briggs(Ham, Exp, Vary, data, **kw)
+    finally:
+        plt.show = show
+        plt.close("all")
+
+
+def test_briggs_recovers_a_simple_spin():
+    """S=1/2 without nuclei: the zero-field Hamiltonian is null and the gradient must be finite."""
+    true = np.array([2.05, 2.08, 2.26])
+    Ham, Exp = system(True, S=0.5, g=true, Hpp=[3., 0.5], Frange=[260, 350], Points=256)
+    data = powder(Ham, Exp, 12, True)
+    Ham.g = np.array([2.045, 2.085, 2.255])
+    _, _, Vary = epr.Jstart()
+    Vary.g = [2.0, 2.1, 2.0, 2.2, 2.2, 2.3]
+    fitted, fit = briggs(Ham, Exp, Vary, data, maximal=150, M=12)
+    assert np.allclose(np.asarray(fitted.g), true, atol=1e-3)
+    assert np.all(np.isfinite(fit.paramerrors))
+
+
+def test_briggs_uses_the_nucleus_in_the_result():
+    """The final spectrum must include the nuclear Zeeman term used during the fit."""
+    Ham, Exp = system(True, S=0.5, I=1, g=np.array([2.009, 2.006, 2.002]), A=np.array([15., 15., 95.]),
+                      Hpp=[0.5, 0.1], Frange=[325, 347], Points=400)
+    data = np.asarray(epr.JPowder(Ham, Exp, Nucl="14N", M=8, graph=False)[1])
+    _, _, Vary = epr.Jstart()
+    Vary.A = [5., 30., 5., 30., 60., 130.]
+    fitted, fit = briggs(Ham, Exp, Vary, data, maximal=2, M=8, Nucl="14N")
+    ref = np.asarray(epr.JPowder(fitted, Exp, Nucl="14N", M=8, graph=False)[1])
+    assert l2(ref, np.asarray(fit.spc)) < 1e-3
+
+
+def test_briggs_fits_a_coupled_pair():
+    Ham, Exp, Vary = epr.Jmstart()
+    Ham.S1, Ham.S2, Ham.I1, Ham.I2 = 0.5, 0.5, 0, 0
+    Ham.g1, Ham.g2 = np.array([2.05, 2.05, 2.25]), np.array([2.]*3)
+    Ham.X1_2, Ham.Hpp = np.array([700., 700., 1000.]), [0., 2.]
+    Exp.Freq, Exp.Frange, Exp.Points, Exp.Temperature = 9.43, [240, 400], 256, 300
+    data = np.asarray(epr.JMulpol(Ham, Exp, M=6, graph=False)[1])
+    Ham.g1 = np.array([2.04, 2.06, 2.24])
+    start = np.asarray(epr.JMulpol(Ham, Exp, M=6, graph=False)[1])
+    Vary.g1 = [2.0, 2.1, 2.0, 2.1, 2.2, 2.3]
+    _, fit = briggs(Ham, Exp, Vary, data, maximal=15, M=6)
+    assert fit.chi2 < np.sum((start/np.linalg.norm(start)-data/np.linalg.norm(data))**2)
+    assert np.all(np.isfinite(fit.paramerrors))
