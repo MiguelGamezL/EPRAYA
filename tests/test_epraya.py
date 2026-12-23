@@ -1,0 +1,201 @@
+"""
+Automatic tests for EPRAYA. Run with:  pytest tests
+None of them needs an external program: the results are compared with exact solutions, with independent
+constructions of the operators, or with symmetries that the spectrum must fulfil.
+"""
+import numpy as np
+import pytest
+import jax
+import epraya as epr
+from scipy import constants as cte
+jax.config.update("jax_enable_x64", True)
+
+LEAD = {(2,0):3,(2,1):1,(2,2):1,(4,0):35,(4,1):7,(4,2):7,(4,3):1,(4,4):1,
+        (6,0):231,(6,1):33,(6,2):33,(6,3):11,(6,4):11,(6,5):1,(6,6):1}
+BH = cte.physical_constants["Bohr magneton"][0]/cte.h/1e12          # GHz/mT
+
+
+def l2(ref, sim):
+    """Relative L2 norm with a free scale: min_k |ref - k sim| / |ref|."""
+    k = ref@sim/(sim@sim)
+    return np.linalg.norm(ref-k*sim)/np.linalg.norm(ref)
+
+
+def stevens_ref(S, k, q):
+    """O_k^q built with the commutators [S-,T] from S+^k, independent of the tabulated expressions."""
+    a = abs(q)
+    def lower(S):
+        m = np.arange(S, -S-1, -1)
+        Sp = np.diag(np.sqrt(S*(S+1)-m[1:]*(m[1:]+1)), 1).astype(complex)
+        T = np.linalg.matrix_power(Sp, k)
+        for _ in range(k-a):
+            T = Sp.conj().T@T-T@Sp.conj().T
+        return m, T, np.linalg.matrix_power(Sp, a)
+    m, T, P = lower(12.0)
+    n = len(m)-a
+    poly = np.polyfit(m[:n], [(T[i,i+a]/P[i,i+a]).real for i in range(n)], k-a)
+    T = lower(S)[1]*LEAD[k,a]/poly[0]
+    if q == 0:
+        return T
+    return (T+T.conj().T)/2 if q > 0 else (T-T.conj().T)/2j
+
+
+def system(jaxmode=False, **par):
+    Ham, Exp, _ = epr.Jstart() if jaxmode else epr.Start()
+    Exp.Freq, Exp.Frange, Exp.Points, Exp.Temperature = 9.43, [250, 420], 1024, 300
+    for name, v in par.items():
+        setattr(Exp if hasattr(Exp, name) else Ham, name, v)
+    return Ham, Exp
+
+
+def powder(Ham, Exp, M=30, jaxmode=False):
+    return np.asarray((epr.JPowder if jaxmode else epr.Powder)(Ham, Exp, M=M, graph=False)[1])
+
+
+@pytest.mark.parametrize("backend", ["numpy", "jax"])
+@pytest.mark.parametrize("k,q", [(k, q) for k in (2, 4, 6) for q in range(k, -k-1, -1)])
+def test_stevens(backend, k, q):
+    S = 3.5
+    class H: pass
+    H.D, H.Bk2, H.Bk4, H.Bk6 = np.zeros((3,3)), [0.]*5, [0.]*9, [0.]*13
+    getattr(H, f"Bk{k}")[k-q] = 1.0
+    if backend == "numpy":
+        O = epr.StevensO(*epr.Pauli(S), S, H, 8)
+    else:
+        O = np.asarray(epr.JStevensO(*epr.JPauli(S), S, H, 8))
+    ref = stevens_ref(S, k, q)
+    assert np.linalg.norm(O-ref) < 1e-5*np.linalg.norm(ref)
+
+
+@pytest.mark.parametrize("jaxmode", [False, True])
+def test_axial_powder_exact(jaxmode):
+    """Axial S=1/2: exact powder spectrum (Aasa and Vanngard intensity) with a Lorentzian line."""
+    gp, gz, w = 2.0026, 1.996, 0.5
+    Ham, Exp = system(jaxmode, S=0.5, g=np.array([gp, gp, gz]), Hpp=[0., w], Frange=[325, 350], Points=4096)
+    B = np.linspace(325, 350, 4096)
+    x = (np.arange(4000)+.5)/4000
+    g = np.sqrt(gp**2*(1-x*x)+gz**2*x*x)
+    d, hw = B[:, None]-9.43/BH/g, np.sqrt(3)/2*w
+    ref = (-d*hw/(d*d+hw*hw)**2)@(gp**2*(g*g+gz*gz)/g**3)
+    assert l2(ref, powder(Ham, Exp, 40, jaxmode)) < 0.005
+
+
+@pytest.mark.parametrize("S", [1, 1.5, 2.5])
+def test_intensity_scales_with_spin(S):
+    """The double integral must scale as S(S+1)."""
+    di = [np.cumsum(powder(*system(S=s, g=np.array([2.]*3), Hpp=[2., 0.]))).sum() for s in (0.5, S)]
+    assert di[1]/di[0] == pytest.approx(S*(S+1)/0.75, rel=1e-3)
+
+
+COPPER = dict(S=0.5, I=1.5, g=np.array([2.05, 2.10, 2.30]), A=np.array([60., 90., 500.]),
+              Q=np.array([-20., -60., 80.]), Hpp=[0., 2.], Frange=[250, 370])
+
+@pytest.mark.parametrize("frame", ["Sampleframe", "Molframe"])
+def test_powder_is_rotation_invariant(frame):
+    """Rotating the whole sample or molecule cannot change a powder spectrum."""
+    a = powder(*system(**COPPER), 40)
+    b = powder(*system(**COPPER, **{frame: [20, 30, 40]}), 40)
+    assert l2(a, b) < 0.03
+
+
+def test_grid_depends_on_every_frame():
+    """Tilting g, A and Q by the same angles is equivalent to no tilt at all."""
+    a = powder(*system(**COPPER), 40)
+    b = powder(*system(**COPPER, gframe=[30, 40, 0], Aframe=[30, 40, 0], Qframe=[30, 40, 0]), 40)
+    assert l2(a, b) < 0.03
+
+
+def test_sign_of_B43():
+    """B43 -> -B43 is a rotation of 60 degrees around z: the powder spectrum does not change."""
+    s = [powder(*system(S=2.5, g=np.array([2.]*3), D=np.array([-300., 0.]), Hpp=[3., 0.], Frange=[150, 550],
+                        Bk4=[0, b, 0, 0, -0.58, 0, 0, 0, 0]), 40) for b in (30., -30.)]
+    assert l2(*s) < 0.01
+
+
+def test_backends_agree_narrow_lines():
+    par = dict(S=1.5, g=np.array([1.96, 1.96, 1.97]), D=np.array([500., 1500.]), Hpp=[0., 0.5], Frange=[100, 500], Points=2048)
+    a, b = powder(*system(**par), 40), powder(*system(True, **par), 40, True)
+    assert l2(a, b) < 0.02
+
+
+def pair(jaxmode, **par):
+    Ham, Exp, _ = epr.Jmstart() if jaxmode else epr.Start(2)
+    base = dict(S1=.5, S2=.5, I1=0, I2=0, g1=np.array([2.]*3), g2=np.array([2.]*3))
+    for name, v in {**base, **par}.items():
+        setattr(Ham, name, np.array(v) if isinstance(v, list) else v)
+    setattr(Ham, "Hpp" if jaxmode else "Hpp1", [0., 2.])
+    Exp.Freq, Exp.Frange, Exp.Points, Exp.Temperature = 9.43, [200, 480], 1024, 300
+    return np.asarray((epr.JMulpol if jaxmode else epr.Mulpol)(Ham, Exp, M=20, graph=False)[1])
+
+
+@pytest.mark.parametrize("jaxmode", [False, True])
+def test_pair_zero_field_splitting(jaxmode):
+    """Coupled 1-1/2 pair: swapping the two centres cannot change the spectrum."""
+    X = [700., 700., 1000.]
+    a = pair(jaxmode, S1=1, S2=.5, X1_2=X, D1=[300., 0.])
+    b = pair(jaxmode, S1=.5, S2=1, X1_2=X, D2=[300., 0.])
+    assert l2(a, b) < 0.01
+
+
+@pytest.mark.parametrize("jaxmode", [False, True])
+def test_pair_hyperfine(jaxmode):
+    X, A = [700., 700., 1000.], [150., 150., 300.]
+    a = pair(jaxmode, I1=.5, X1_2=X, A1=A)
+    b = pair(jaxmode, I2=.5, X1_2=X, A2=A)
+    assert l2(a, b) < 0.01
+
+
+def crystal_field(jaxmode, S, frames=None, **par):
+    """Complete crystal-field term (Stevensrot) for a set of parameters."""
+    Ham, Exp, _ = epr.Jstart() if jaxmode else epr.Start()
+    Ham.S = S
+    for name, v in par.items():
+        setattr(Ham, name, np.array(v, float))
+    for name, v in (frames or {}).items():
+        setattr(Exp, name, v)
+    if jaxmode:
+        return np.asarray(epr.JStevensrot(*epr.JPauli(S), S, epr.Jchaframe(Ham, Exp), int(2*S+1), Exp))
+    return epr.Stevensrot(*epr.Pauli(S), S, epr.chaframe(Ham, Exp), int(2*S+1), Exp)
+
+
+@pytest.mark.parametrize("jaxmode", [False, True])
+@pytest.mark.parametrize("S", [1, 1.5, 2.5])
+def test_Bk2_rotates_with_the_sample(jaxmode, S):
+    """The k=2 term must rotate in the same way when given as D or as Bk2 (B20 = D/3, B22 = E)."""
+    fr = dict(Sampleframe=[20, 30, 40])
+    a = crystal_field(jaxmode, S, fr, D=[700., 200.])
+    b = crystal_field(jaxmode, S, fr, Bk2=[200., 0, 700./3, 0, 0])
+    assert np.linalg.norm(a-b) < 1e-4*np.linalg.norm(a)
+
+
+@pytest.mark.parametrize("jaxmode", [False, True])
+def test_Bk2_takes_precedence_over_D(jaxmode):
+    """As documented in StevensO: if both are given, only Bk2 is used."""
+    B = [200., 0, 300., 0, 0]
+    a, b = crystal_field(jaxmode, 1, D=[700., 0.], Bk2=B), crystal_field(jaxmode, 1, Bk2=B)
+    assert np.linalg.norm(a-b) < 1e-4*np.linalg.norm(b)
+
+
+@pytest.mark.parametrize("jaxmode", [False, True])
+def test_full_tensor_is_kept(jaxmode):
+    """A (3,3) g tensor must keep its off-diagonal elements."""
+    g = np.array([[2.10, .05, .02], [.05, 2.20, 0], [.02, 0, 2.30]])
+    Ham, Exp, _ = epr.Jstart() if jaxmode else epr.Start()
+    Ham.g = g
+    out = (epr.Jchaframe if jaxmode else epr.chaframe)(Ham, Exp)
+    assert np.allclose(np.asarray(out.g), g, atol=1e-6)
+
+
+@pytest.mark.parametrize("name", ["Mwdirection", "Qframe"])
+def test_pair_experiment_attributes_reach_the_centre(name):
+    _, Exp, _ = epr.Start(2)
+    setattr(Exp, name+"2", [0, 1, 0])
+    assert list(getattr(Exp.Mexp[1], name)) == [0, 1, 0]
+
+
+def test_numbered_experiment_attributes():
+    """Attributes used in the documentation: Exp.Freq1, Exp.Sampleframe2, ..."""
+    _, Exp, _ = epr.Start(2)
+    Exp.Freq1 = 9.5
+    Exp.Sampleframe2 = [10, 30, 0]
+    assert Exp.Mexp[0].Freq == 9.5 and list(Exp.Mexp[1].Sampleframe) == [10, 30, 0]
