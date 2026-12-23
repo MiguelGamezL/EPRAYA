@@ -94,6 +94,12 @@ class Hval:
         Dummy variable by the moment
     Nucl : string
         Isotope of the sample. Can be the quantum number and the element or only the element ('55Mn' or 'Mn') 
+    gStrain : array_like or float
+        Full width at half maximum of the gaussian distribution of the g values, in the axes of g. Three values are three independent distributions, two are the perpendicular and parallel ones and one value changes g as a whole.
+    DStrain : array_like or float
+        Full width at half maximum of the gaussian distributions of D and E, [D,E] in MHz.
+    AStrain : array_like or float
+        Full width at half maximum of the gaussian distribution of the hyperfine constants in MHz, with the same rules of gStrain.
         
     Example
     --------
@@ -108,7 +114,8 @@ class Hval:
     Q=array([0, 0, 0]), D=array([0, 0]), Bk2=[0, 0, 0, 0, 0], 
     Bk4=[0, 0, 0, 0, 0, 0, 0, 0, 0], 
     Bk6=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 
-    lc=0.0, Hpp=array([0, 1]), eta=0.5, weight=0.0, Nucl='None')
+    lc=0.0, Hpp=array([0, 1]), eta=0.5, weight=0.0, Nucl='None',
+    gStrain=[0, 0, 0], DStrain=[0, 0], AStrain=[0, 0, 0])
     '''
     S: Union[float,int]=1/2   # Spin
     g: Union[List[float], float,int]=dcfield(default_factory=lambda:2.003)  # g value
@@ -125,6 +132,9 @@ class Hval:
     eta: float=0.5
     weight: float=0.0
     Nucl: str='None'
+    gStrain: Union[List[float],float]=dcfield(default_factory=lambda:[0,0,0])   # FWHM of the g values
+    DStrain: Union[List[float],float]=dcfield(default_factory=lambda:[0,0])     # FWHM of D and E
+    AStrain: Union[List[float],float]=dcfield(default_factory=lambda:[0,0,0])   # FWHM of the hyperfine constants
 
 @dataclass
 class Multham:
@@ -166,6 +176,12 @@ class Multham:
         Dummy variable by the moment
     Nucl : string
         Isotope of the sample. Can be the quantum number and the element or only the element ('55Mn' or 'Mn') 
+    gStrain : array_like or float
+        Full width at half maximum of the gaussian distribution of the g values, in the axes of g. Three values are three independent distributions, two are the perpendicular and parallel ones and one value changes g as a whole.
+    DStrain : array_like or float
+        Full width at half maximum of the gaussian distributions of D and E, [D,E] in MHz.
+    AStrain : array_like or float
+        Full width at half maximum of the gaussian distribution of the hyperfine constants in MHz, with the same rules of gStrain.
     An_m : array_like
         Hipefine interaction between the spin n and nuclear spin m.
     Xn_m : array_like
@@ -191,14 +207,16 @@ class Multham:
     Bk4=[0, 0, 0, 0, 0, 0, 0, 0, 0], 
     Bk6=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 
     lc=0.0, Hpp=array([0, 1]), eta=0.5, 
-    weight=0.0, Nucl='None'), 
+    weight=0.0, Nucl='None',
+    gStrain=[0, 0, 0], DStrain=[0, 0], AStrain=[0, 0, 0]), 
     Hval(S=2, g=[2.003, 1.8, 1.5], I=1, L=0.0, 
     A=array([0, 0, 0]), Q=array([0, 0, 0]), 
     D=array([0, 0]), Bk2=[0, 0, 0, 0, 0], 
     Bk4=[0, 0, 0, 0, 0, 0, 0, 0, 0], 
     Bk6=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 
     lc=0.0, Hpp=array([0, 1]), eta=0.5, weight=0.0, 
-    Nucl='None')], Amix={(0, 1): 
+    Nucl='None', gStrain=[0, 0, 0], DStrain=[0, 0], 
+    AStrain=[0, 0, 0])], Amix={(0, 1): 
     array([200, 300, 200])}, 
     Xmix={(0, 1): array([ 500, 1000,  500])})
 
@@ -207,7 +225,7 @@ class Multham:
     Amix: dict=dcfield(default_factory=dict)
     Xmix: dict=dcfield(default_factory=dict)
     def _parse_attr(self,name):
-        match=re.match(r"^(S|g|I|L|A|Q|D|Bk2|Bk4|Bk6|lc|Hpp|eta|weight|Nucl)(\d+)$",name)
+        match=re.match(r"^(S|g|I|L|A|Q|D|Bk2|Bk4|Bk6|lc|Hpp|eta|weight|Nucl|gStrain|DStrain|AStrain)(\d+)$",name)
         if match:
             return "single",match.group(1),int(match.group(2))-1
         cross=re.match(r"^(A|X)(\d+)_(\d+)$",name)
@@ -582,7 +600,8 @@ def Start(num=1):
     Q=array([0, 0, 0]), D=array([0, 0]), Bk2=[0, 0, 0, 0, 0],
     Bk4=[0, 0, 0, 0, 0, 0, 0, 0, 0], 
     Bk6=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 
-    lc=0.0, Hpp=array([0, 1]), eta=0.5, weight=0.0, Nucl='None'),
+    lc=0.0, Hpp=array([0, 1]), eta=0.5, weight=0.0, Nucl='None',
+    gStrain=[0, 0, 0], DStrain=[0, 0], AStrain=[0, 0, 0]),
     Eco(Freq=9.433, Points=4096, Temperature=295.15,
     Fdirection=[0, 0, 1], Mwdirection=[1, 0, 0], 
     Frange=[0, 1], Sampleframe=[0, 0, 0], Molframe=[0, 0, 0], 
@@ -974,7 +993,8 @@ def chaframe(Ham,Exp):
     A=array([0, 0, 0]), Q=[0.5, 10.0, 0], D=array([0, 0]),
     Bk2=[0, 0, 0, 0, 0], Bk4=[0, 0, 0, 0, 0, 0, 0, 0, 0],
     Bk6=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], lc=0.0,
-    Hpp=array([0, 1]), eta=0.5, weight=0.0, Nucl='None')
+    Hpp=array([0, 1]), eta=0.5, weight=0.0, Nucl='None',
+    gStrain=[0, 0, 0], DStrain=[0, 0], AStrain=[0, 0, 0])
     Hval(S=0.5, g=array([[ 2.16906535,  0.162221  ,  0.20332735],
     [ 0.162221  ,  2.722244  , -0.09966912],
     [ 0.20332735, -0.09966912,  2.375075  ]]), I=0.0, L=0.0,
@@ -984,7 +1004,8 @@ def chaframe(Ham,Exp):
     D=array([[0., 0., 0.], [0., 0., 0.],[0., 0., 0.]]),
     Bk2=[0, 0, 0, 0, 0], Bk4=[0, 0, 0, 0, 0, 0, 0, 0, 0], 
     Bk6=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], lc=0.0,
-    Hpp=array([0, 1]), eta=0.5, weight=0.0, Nucl='None')
+    Hpp=array([0, 1]), eta=0.5, weight=0.0, Nucl='None',
+    gStrain=[0, 0, 0], DStrain=[0, 0], AStrain=[0, 0, 0])
     '''
     Ham=Convtarray(Ham)
     D2s=np.asarray([-Ham.D[0]/3+Ham.D[1],-Ham.D[0]/3-Ham.D[1],2*Ham.D[0]/3])
@@ -999,6 +1020,101 @@ def chaframe(Ham,Exp):
     Q1=(Rotmatrix(Exp.Qframe[0],Exp.Qframe[1],Exp.Qframe[2])@rot).T@tQ@((Rotmatrix(Exp.Qframe[0],Exp.Qframe[1],Exp.Qframe[2]))@rot)
     Ham.A,Ham.g,Ham.D,Ham.Q=A1,g1,D2,Q1
     return Ham
+
+def Strainops(Ham,Exp,dim):
+    '''
+    Derivatives of the hamiltonian with respect to each strained parameter, multiplied by the standard deviation of its gaussian distribution. The distributions are independent of each other. At first order, a transition between the levels u and v gets a gaussian distribution of frequencies whose variance is the sum over the parameters of (<v|dH|v>-<u|dH|u>)**2.
+    
+    Parameters
+    ----------
+    
+    Ham : Class
+        Container for the hamiltonian parameters of the system.
+    Exp : Class
+        Container for the experimental conditions, used for the frames of the tensors.
+    dim : int
+        Dimension of the total hamiltonian matrix.
+        
+    Returns
+    -------
+    
+    gst : np.array
+        Derivatives that do not depend on the field (D, E and A) in GHz, shape (n,dim,dim).
+    gze : np.array
+        Derivatives proportional to the field (g) in GHz/mT for a field along x, y and z, shape (m,3,dim,dim).
+    
+    Example
+    -------
+    >>> import epraya as epr
+    >>> Ham,Exp,Vary=epr.Start()
+    >>> Ham.S=1
+    >>> Ham.gStrain=[0.01,0.01,0.02]
+    >>> Ham.DStrain=[100,30]
+    >>> gst,gze=epr.Strainops(Ham,Exp,3)
+    >>> print(gst.shape,gze.shape)
+    (2, 3, 3) (3, 3, 3, 3)
+    '''
+    sigma=1/(2*np.sqrt(2*np.log(2)))     # from FWHM to standard deviation
+    beta=(scic.physical_constants["Bohr magneton"][0]/scic.physical_constants["Planck constant"][0])/1e12
+    def modes(name,options):
+        val=np.atleast_1d(np.asarray(getattr(Ham,name),dtype=float))
+        if not np.any(val):
+            return []
+        if val.ndim!=1 or len(val) not in options:
+            raise ValueError(f"Wrong number of values in Hval.{name}, expected one of {sorted(options)}.")
+        if np.any(val<0) or not np.all(np.isfinite(val)):
+            raise ValueError(f"The widths in Hval.{name} must be positive.")
+        return [w*sigma*np.diag(d) for w,d in zip(val,options[len(val)]) if w>0]
+    def rotate(frame):
+        R=Rotmatrix(*frame)@Rotationmat(Exp)
+        return lambda T: R.T@T@R
+    tensor={1:[[1,1,1]],2:[[1,1,0],[0,0,1]],3:[[1,0,0],[0,1,0],[0,0,1]]}
+    zfs={1:[[-1/3,-1/3,2/3]],2:[[-1/3,-1/3,2/3],[1,-1,0]]}
+    tg,tD,tA=modes("gStrain",tensor),modes("DStrain",zfs),modes("AStrain",tensor)
+    if (tg and Ham.S==0) or (tD and Ham.S<1) or (tA and (Ham.S==0 or Ham.I==0)):
+        raise ValueError("A strain without effect was given: gStrain needs S>0, DStrain needs S>=1 and AStrain needs S>0 and I>0.")
+    sx,sy,sz=Pauli(Ham.S)
+    ix,iy,iz=Pauli(Ham.I)
+    gst,gze=[],[]
+    for T in map(rotate(Exp.gframe),tg):
+        gze.append([beta*Hze(sx,sy,sz,T,axis,dim) for axis in ([1,0,0],[0,1,0],[0,0,1])])
+    for T in map(rotate(Exp.Dframe),tD):
+        SDS=sum(T[a,b]*(ha@hb) for a,ha in enumerate((sx,sy,sz)) for b,hb in enumerate((sx,sy,sz)))
+        gst.append(np.kron(SDS,np.eye(int(dim/SDS.shape[0])))/1000)
+    for T in map(rotate(Exp.Aframe),tA):
+        gst.append(Hfi(sx,sy,sz,ix,iy,iz,T,dim)/1000)
+    return np.array(gst,dtype=complex).reshape(-1,dim,dim),np.array(gze,dtype=complex).reshape(-1,3,dim,dim)
+
+def Strainwidth(vi,vj,field,gma,gst,gze):
+    '''
+    Standard deviation in mT of the gaussian line of one transition due to the strains.
+    
+    Parameters
+    ----------
+    
+    vi : np.array
+        Eigenvector of the first level in the resonant field.
+    vj : np.array
+        Eigenvector of the second level in the resonant field.
+    field : float
+        Resonant field in mT.
+    gma : float
+        Absolute value of the derivative of the transition frequency with respect to the field, in GHz/mT.
+    gst : np.array
+        First output of Strainops.
+    gze : np.array
+        Second output of Strainops, already multiplied by the direction of the field, shape (m,dim,dim).
+    
+    Returns
+    -------
+    
+    width : float
+        Standard deviation in mT.
+    '''
+    var=0.0
+    for op in list(gst)+[field*z for z in gze]:
+        var+=np.real(np.vdot(vj,op@vj)-np.vdot(vi,op@vi))**2
+    return np.sqrt(var)/gma
 
 def Rotationmat(Exp):
     '''

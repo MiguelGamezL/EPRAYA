@@ -238,6 +238,80 @@ def test_numbered_experiment_attributes():
     assert Exp.Mexp[0].Freq == 9.5 and list(Exp.Mexp[1].Sampleframe) == [10, 30, 0]
 
 
+def crystal(Ham, Exp):
+    return epr.Eresonant(Ham, Exp, graph=False, table=False)[1]
+
+
+def average(spectrum, center, fwhm, n=21):
+    """Average of the spectra over a Gaussian distribution of the parameters, one simulation for each value."""
+    x = np.linspace(-3, 3, n)
+    w = np.exp(-x*x/2)
+    step = np.array(fwhm)/np.sqrt(8*np.log(2))
+    return sum(b*spectrum(np.array(center)+a*step) for a, b in zip(x, w))
+
+
+FRAMES = dict(gframe=[20, 35, 50], Aframe=[10, 60, 15], Dframe=[70, 25, 40], Sampleframe=[15, 25, 35])
+STRAINED = dict(S=1.5, I=.5, g=np.array([1.98, 2.05, 2.12]), A=np.array([60., 80., 200.]), D=np.array([900., 150.]),
+                Hpp=[1., .5], Frange=[150, 550], Points=2048, **FRAMES)
+
+@pytest.mark.parametrize("name,fwhm", [("g", [0, .03, 0]), ("D", [60., 0]), ("D", [0, 30.]), ("A", [0, 0, 60.])])
+def test_strain_in_a_crystal(name, fwhm):
+    """With every frame rotated, the strain must give the explicit average over the distribution."""
+    par = dict(STRAINED, Fdirection=[.3, -.5, .8], Mwdirection=[.8, 0, -.3])
+    ref = average(lambda v: crystal(*system(**{**par, name: v})), STRAINED[name], fwhm, 41)
+    assert l2(ref, crystal(*system(**par))) > 0.05
+    assert l2(ref, crystal(*system(**par, **{name+"Strain": fwhm}))) < 0.01
+
+
+@pytest.mark.parametrize("name,fwhm", [("g", [0, 0, .03]), ("D", [40., 0])])
+def test_strain_in_a_powder(name, fwhm):
+    par = dict(S=1, g=np.array([1.98, 2.05, 2.12]), D=np.array([600., 60.]), Hpp=[1., .5], Frange=[280, 400], **FRAMES)
+    ref = average(lambda v: powder(*system(**{**par, name: v}), 15), par[name], fwhm, 15)
+    assert l2(ref, powder(*system(**par), 15)) > 0.05
+    assert l2(ref, powder(*system(**par, **{name+"Strain": fwhm}), 15)) < 0.01
+
+
+def test_strain_of_an_isotropic_line():
+    """Isotropic g with a distribution of g as a whole: a single Gaussian of known width."""
+    gs = 0.02
+    B0 = 9.43/BH/2.
+    pp = 2*B0*gs/2./np.sqrt(8*np.log(2))
+    a = powder(*system(S=.5, g=np.array([2.]*3), gStrain=gs, Hpp=[0., 1.], Frange=[300, 375]), 15)
+    b = powder(*system(S=.5, g=np.array([2.]*3), Hpp=[pp, 1.], Frange=[300, 375]), 15)
+    assert np.allclose(a, b, atol=5e-3*np.abs(b).max())
+
+
+@pytest.mark.parametrize("crystalmode", [False, True])
+def test_strain_of_each_centre(crystalmode):
+    """Two centres with a negligible coupling and with no coupling at all, each one with its own strain."""
+    out = []
+    for X in (0., 1e-3):
+        Ham, Exp, _ = epr.Start(2)
+        Ham.S1, Ham.S2, Ham.g1, Ham.g2, Ham.Hpp1 = 1, .5, np.array([2.]*3), np.array([2.15]*3), [2., 0.]
+        Ham.D1, Ham.DStrain1, Ham.gStrain2 = [400., 0.], [100., 0.], [.02, .02, .05]
+        Ham.X1_2 = [X]*3
+        Exp.Freq, Exp.Frange, Exp.Points, Exp.Temperature = 9.43, [280, 380], 512, 300
+        out.append(epr.Music(Ham, Exp, graph=False, table=False)[1] if crystalmode
+                   else epr.Mulpol(Ham, Exp, M=20, graph=False)[1])
+    assert l2(*out) < 0.02
+
+
+@pytest.mark.parametrize("par", [dict(S=.5, DStrain=[50., 0]), dict(S=.5, AStrain=10.), dict(S=1, gStrain=[-.01, 0, 0]),
+                                 dict(S=1, DStrain=[1., 2., 3.])])
+def test_strain_without_meaning_is_refused(par):
+    with pytest.raises(ValueError):
+        powder(*system(**par), 5)
+
+
+def test_strain_is_refused_in_jax():
+    Ham, _, _ = epr.Jstart()
+    with pytest.raises(NotImplementedError):
+        Ham.gStrain = [.01, .01, .01]
+    Ham, _, _ = epr.Jmstart()
+    with pytest.raises(NotImplementedError):
+        Ham.DStrain1 = [10, 0]
+
+
 def briggs(Ham, Exp, Vary, data, **kw):
     """Fit with ADAM without showing the final figure."""
     show, plt.show = plt.show, lambda *a, **k: None

@@ -230,7 +230,7 @@ def Voigtp(field,Int,rfield,Hpp,eta):
               espec[we]+=(lor*eta)+((1-eta)*gas)
       return espec
 
-def Voigtconv(sketch,dB,Hpp):
+def Voigtconv(sketch,dB,Hpp,widths=None):
     '''
     Determinates the voigtian profile of the spectrum by convolution using dB as step of field.
     
@@ -238,11 +238,13 @@ def Voigtconv(sketch,dB,Hpp):
     ----------
 
     sketch : np.array
-        Initial sketch of the spectrum.
+        Initial sketch of the spectrum. With strains, one sketch (row) for each value of widths.
     dB : float
 		Differential of field for convolution.
     Hpp : list
         Peak to peak distance in mT, for gaussian and lorentzian profiles.
+    widths : np.array
+        Standard deviations in mT of the gaussian lines due to the strains, added to those of Hpp.
     
     Returns
     -------
@@ -251,11 +253,14 @@ def Voigtconv(sketch,dB,Hpp):
         EPR spectrum
     
     '''
-    n=sketch.shape[0]
+    n=sketch.shape[-1]
     npad=2*n
     k=2*np.pi*np.arange(npad//2+1)/(npad*dB)
     H=(1j*k)*np.exp(-0.5*((Hpp[0]/2.0)*k)**2-(np.sqrt(3.0)/2.0*Hpp[1])*np.abs(k))
-    return np.fft.irfft(np.fft.rfft(sketch,n=npad)*H,n=npad)[:n]/dB
+    F=np.fft.rfft(sketch,n=npad)
+    if widths is not None:
+        F=np.sum(F*np.exp(-0.5*(widths[:,np.newaxis]*k)**2),axis=0)
+    return np.fft.irfft(F*H,n=npad)[:n]/dB
 
 #Find energy values in function of field
 def Padaptarray(espac,h1,hx,hy,hz,nx,ny,nz):
@@ -591,43 +596,19 @@ def Delaunay(Exp,M=70,Ham=None):
     return uvectors[:,0],uvectors[:,1],uvectors[:,2],uweight,hulk
 
 @njit
-def Nresina(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
-
+def Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2,gst,gze):
     '''
-    Determinates the resonant fields and intensities of the spectrum using the expression for the first order perturbation limit. The intensity is calculated as the product of the transition rate (probability of transition), the Boltzmann factor (Boltzmann distribution) and a frecuency to field conversion factor.
+    Same calculation of Nresina, returning also the width of each resonance due to the strains.
     
     Parameters
     ----------
     
-    Blist : np.array
-        Magnetic field values that are evaluated to find the resonant fields.
-      
-    Blist2 : np.array
-        Magnetic field values that are interpolate to produce the spectrum.
-    Elist : np.array
-        List of the energies from the hamiltonian.
-    Vlist : np.array
-        List of the eigenvectors of the hamiltonian.
-    dim : float
-        Dimension of the total hamiltonian matrix.
-    Freq : float
-        Frequency of operation of the microwave radiation in GHz.
-    isx : np.array
-        Pauli matrix of the total spin (electronic, nuclear spin and angular momentum) contribution in the x direction.
-    isy : np.array
-        Pauli matrix of the total spin (electronic, nuclear spin and angular momentum) contribution in the y direction.
-    isz : np.array
-        Pauli matrix of the total spin (electronic, nuclear spin and angular momentum) contribution in the z direction.
-    nx : np.array 
-        Vectors (points in the grid) to consider in the calculation of the spectrum in the x direction.
-    ny : np.array 
-        Vectors (points in the grid) to consider in the calculation of the spectrum in the y direction.
-    nz : np.array 
-        Vectors (points in the grid) to consider in the calculation of the spectrum in the z direction.
-    Tem : float
-        Temperature of the system.
-    h2 : np.array
-        Zeeman interaction matrix of the system.
+    Blist,...,h2 :
+        See Nresina.
+    gst : np.array
+        Derivatives of the hamiltonian that do not depend on the field, first output of Strainops.
+    gze : np.array
+        Derivatives proportional to the field, second output of Strainops, already multiplied by the direction of the field.
         
     Returns
     -------
@@ -635,9 +616,13 @@ def Nresina(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
         List of the resonant fields of the system.
     intensy : list
         List of the intensity of the spectrum, evaluated in the resonant fields.
-    ''' 
+    widths : list
+        Standard deviations in mT of the gaussian lines due to the strains.
+    '''
+
     resfield=[]
     intensy=[]
+    widths=[]
     Bstart=Blist2[0]
     dB2=(Blist2[-1]-Blist2[0])/(len(Blist2)-1)
     for i in range(dim):
@@ -682,8 +667,64 @@ def Nresina(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
                         boltzman=Boltfactor(Energz,i,j,Tem)
                         resfield.append(res)
                         intensy.append(prob*boltzman*gema)
-    return resfield,intensy
+                        #First order width due to the strains
+                        var=0.0
+                        for p in range(gst.shape[0]):
+                            var+=np.real(np.dot(np.conj(vjk),np.dot(gst[p],vjk))-np.dot(np.conj(vik),np.dot(gst[p],vik)))**2
+                        for p in range(gze.shape[0]):
+                            var+=(res*np.real(np.dot(np.conj(vjk),np.dot(gze[p],vjk))-np.dot(np.conj(vik),np.dot(gze[p],vik))))**2
+                        widths.append(gema*np.sqrt(var))
+    return resfield,intensy,widths
 
+@njit
+def Nresina(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
+
+    '''
+    Determinates the resonant fields and intensities of the spectrum using the expression for the first order perturbation limit. The intensity is calculated as the product of the transition rate (probability of transition), the Boltzmann factor (Boltzmann distribution) and a frecuency to field conversion factor.
+    
+    Parameters
+    ----------
+    
+    Blist : np.array
+        Magnetic field values that are evaluated to find the resonant fields.
+      
+    Blist2 : np.array
+        Magnetic field values that are interpolate to produce the spectrum.
+    Elist : np.array
+        List of the energies from the hamiltonian.
+    Vlist : np.array
+        List of the eigenvectors of the hamiltonian.
+    dim : float
+        Dimension of the total hamiltonian matrix.
+    Freq : float
+        Frequency of operation of the microwave radiation in GHz.
+    isx : np.array
+        Pauli matrix of the total spin (electronic, nuclear spin and angular momentum) contribution in the x direction.
+    isy : np.array
+        Pauli matrix of the total spin (electronic, nuclear spin and angular momentum) contribution in the y direction.
+    isz : np.array
+        Pauli matrix of the total spin (electronic, nuclear spin and angular momentum) contribution in the z direction.
+    nx : np.array 
+        Vectors (points in the grid) to consider in the calculation of the spectrum in the x direction.
+    ny : np.array 
+        Vectors (points in the grid) to consider in the calculation of the spectrum in the y direction.
+    nz : np.array 
+        Vectors (points in the grid) to consider in the calculation of the spectrum in the z direction.
+    Tem : float
+        Temperature of the system.
+    h2 : np.array
+        Zeeman interaction matrix of the system.
+        
+    Returns
+    -------
+    resfield : list
+        List of the resonant fields of the system.
+    intensy : list
+        List of the intensity of the spectrum, evaluated in the resonant fields.
+    '''
+    none=np.zeros((0,dim,dim),dtype=np.complex128)
+    resfield,intensy,_=Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2,none,none)
+    return resfield,intensy
 
 def Omegaparal(args):
     '''
@@ -737,6 +778,10 @@ def Omegaparal(args):
     
     eta : float
         Percentage of the voigitan profile that corresponds to a gaussian profile, from 0 to 1.
+    gst : np.array
+        Derivatives of the hamiltonian of the strains that do not depend on the field, from Strainops.
+    gze : np.array
+        Derivatives of the hamiltonian of the strains proportional to the field, from Strainops.
     
     Returns
     -------
@@ -745,20 +790,23 @@ def Omegaparal(args):
         List of the resonant fields of the system.
     allesint : np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
+    widths : np.array
+        Standard deviations in mT of the gaussian lines due to the strains.
     
     '''
-    (nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Freq,Temp,isx,isy,isz,eta)=args
+    (nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Freq,Temp,isx,isy,isz,eta,gst,gze)=args
     Elist1,Vlist1,h2=Padaptarray(Blist1,h1,hzex,hzey,hzez,nx,ny,nz)
     #Elist1,Vlist1=Pretrack(Elist1,Vlist1)
     splines=cubichers(Blist1,Elist1,axis=0)
     Elist2=splines(Blist2)
-    resfield,intensy=Nresina(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h2)
+    gzn=nx*gze[:,0]+ny*gze[:,1]+nz*gze[:,2]
+    resfield,intensy,widths=Nresinaw(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h2,gst,gzn)
     if len(resfield)>0:
         allesint=np.array(intensy,dtype=np.float64)
         resfield=np.array(resfield,dtype=np.float64)
-        return resfield,allesint
+        return resfield,allesint,np.array(widths,dtype=np.float64)
     else:
-        return np.array([]),np.array([])
+        return np.array([]),np.array([]),np.array([])
 
 
 @njit
@@ -829,6 +877,116 @@ def Caltriangle(sketch,Bmin,dB,allres,allint,transi,hulk,weight):
                         if 0<=igdam+1<len(sketch):
                             sketch[igdam+1]+=Iint*pointweg*frac
 
+
+@njit
+def Caltrianglew(sketch,widths,Bmin,dB,allres,allint,allwid,transi,hulk,weight):
+    '''
+    Same calculation of Caltriangle with a width for each resonance. The contribution of each point is shared between the two sketches with the nearest widths, in such a way that the variance of the line is exact.
+
+    Parameters
+    ----------
+    
+    sketch : np.array
+        Array of zeros that will contain the sketches, one row for each value of widths.
+    widths : np.array
+        Standard deviations in mT that correspond to the rows of sketch, in increasing order and starting from zero.
+    allwid : np.array
+        Standard deviations in mT of the resonances of the system.
+    Bmin,dB,allres,allint,transi,hulk,weight :
+        See Caltriangle.
+        
+    '''
+    numd=20  # Resolution
+    tpoints=(numd*(numd+1))/2.0
+    npoints=sketch.shape[1]
+    for tx in range(len(hulk)):
+        i1=hulk[tx,0]
+        i2=hulk[tx,1]
+        i3=hulk[tx,2]
+        n1=transi[i1]
+        n2=transi[i2]
+        n3=transi[i3]
+        #Same number of transitions
+        if n1==n2 and n2==n3 and n1>0:
+            pointweg=(weight[i1]+weight[i2]+weight[i3])/3.0/tpoints
+            for eins in range(0,n1):
+                for i in range(numd):
+                    for j in range(numd-i):
+                        w1=i/(numd-1)
+                        w2=j/(numd-1)
+                        w3=(numd-1-i-j)/(numd-1)
+                        Bin=w1*allres[i1,eins]+w2*allres[i2,eins]+w3*allres[i3,eins]
+                        Iint=(w1*allint[i1,eins]+w2*allint[i2,eins]+w3*allint[i3,eins])*pointweg
+                        wid=w1*allwid[i1,eins]+w2*allwid[i2,eins]+w3*allwid[i3,eins]
+                        row=min(max(np.searchsorted(widths,wid)-1,0),len(widths)-2)
+                        up=(wid**2-widths[row]**2)/(widths[row+1]**2-widths[row]**2)
+                        up=min(max(up,0.0),1.0)
+                        xdam=(Bin-Bmin)/dB
+                        igdam=int(np.floor(xdam))
+                        frac=xdam-igdam
+                        #If it is outside the range
+                        if 0<=igdam<npoints:
+                            sketch[row,igdam]+=Iint*(1.0-frac)*(1.0-up)
+                            sketch[row+1,igdam]+=Iint*(1.0-frac)*up
+                        if 0<=igdam+1<npoints:
+                            sketch[row,igdam+1]+=Iint*frac*(1.0-up)
+                            sketch[row+1,igdam+1]+=Iint*frac*up
+
+def Trianglespec(partresult,Exp,Hpp,hulk,weight):
+    '''
+    Adds the resonances of all the orientations over the triangles of the grid and gives them their line shape.
+    
+    Parameters
+    ----------
+    
+    partresult : list
+        Output of Omegaparal or Betaparal for each orientation: resonant fields, intensities and widths due to the strains.
+    Exp : Class
+        Container for the experimental conditions.
+    Hpp : list
+        Peak to peak distance in mT, for gaussian and lorentzian profiles.
+    hulk : np.array
+        Triangles of the grid.
+    weight : np.array
+        Weight of each orientation.
+        
+    Returns
+    -------
+    
+    espec : np.array
+        EPR spectrum.
+    '''
+    nodes=len(partresult)
+    mtrans=0
+    if nodes>0:
+        mtrans=max([len(res[0]) for res in partresult])
+    allres=np.zeros((nodes,mtrans),dtype=np.float64)
+    allint=np.zeros((nodes,mtrans),dtype=np.float64)
+    allwid=np.zeros((nodes,mtrans),dtype=np.float64)
+    ntrans=np.zeros(nodes,dtype=np.int32)
+    for ide,(Bv,Iv,Wv) in enumerate(partresult):
+        na=len(Bv)
+        ntrans[ide]=na
+        if na>0:
+            allres[ide,:na]=Bv
+            allint[ide,:na]=Iv
+            allwid[ide,:na]=Wv
+    Bmin=Exp.Frange[0]
+    dB=(Exp.Frange[1]-Exp.Frange[0])/(Exp.Points-1)
+    if not np.any(allwid):
+        sketch=np.zeros(Exp.Points)
+        Caltriangle(sketch,Bmin,dB,allres,allint,ntrans,hulk,weight)
+        #Convolution of the function to create the derivated spectrum
+        return Voigtconv(sketch,dB,Hpp)
+    #A line much wider than the field range is flat, so the widths are limited to three times the range
+    allwid=np.minimum(allwid,3.0*(Exp.Frange[1]-Exp.Frange[0]))
+    step=1.1
+    first=0.25*dB
+    rows=max(int(np.ceil(np.log(np.max(allwid)/first)/np.log(step))),0)+1
+    widths=np.concatenate(([0.0],first*step**np.arange(rows)))
+    sketch=np.zeros((len(widths),Exp.Points))
+    Caltrianglew(sketch,widths,Bmin,dB,allres,allint,allwid,ntrans,hulk,weight)
+    return Voigtconv(sketch,dB,Hpp,widths)
 
 def Powder(Hamer,Expe,M=70,graph=True):  #Method ASG
     '''
@@ -1050,6 +1208,7 @@ def Calpowder(Hamer,Expe,iwas,jwas,kwas,weight,hulk):
         h1=h1+Qii(ix,iy,iz,Ham.Q,dim)
 
     h1=np.asarray(h1,dtype=complex)
+    gst,gze=Strainops(Ham,Exp,dim)
     espectotal=np.zeros(Exp.Points)
     Blist1=np.linspace(Exp.Frange[0],Exp.Frange[1],500)
     Blist2=np.linspace(Exp.Frange[0],Exp.Frange[1],Exp.Points)
@@ -1058,30 +1217,12 @@ def Calpowder(Hamer,Expe,iwas,jwas,kwas,weight,hulk):
         if np.isclose(weight[omega],0):
             continue
         nx,ny,nz=iwas[omega],jwas[omega],kwas[omega]
-        currenttdo=(nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Exp.Freq,Exp.Temperature,isx,isy,isz,eta)
+        currenttdo=(nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Exp.Freq,Exp.Temperature,isx,isy,isz,eta,gst,gze)
         ttdo.append(currenttdo)
     with threadpool_limits(limits=1,user_api='blas'):
         partresult=Parallel(n_jobs=-3,backend="loky")(delayed(Omegaparal)(t) for t in ttdo)
     #Calculate over the triangles
-    nodes=len(partresult)
-    mtrans=0
-    if nodes>0:
-        mtrans=max([len(res[0]) for res in partresult])
-    allres=np.zeros((nodes,mtrans),dtype=np.float64)
-    allint=np.zeros((nodes,mtrans),dtype=np.float64)
-    ntrans=np.zeros(nodes,dtype=np.int32)
-    for ide,(Bv,Iv) in enumerate(partresult):
-        na=len(Bv)
-        ntrans[ide]=na
-        if na>0:
-            allres[ide,:na]=Bv
-            allint[ide,:na]=Iv
-    sketch=np.zeros(Exp.Points)
-    Bmin=Exp.Frange[0]
-    dB=(Exp.Frange[1]-Exp.Frange[0])/(Exp.Points-1)
-    Caltriangle(sketch,Bmin,dB,allres,allint,ntrans,hulk,weight)
-    #Convolution of the function to create the derivated spectrum
-    espectotal=Voigtconv(sketch,dB,Ham.Hpp)
+    espectotal=Trianglespec(partresult,Exp,Ham.Hpp,hulk,weight)
     return espac1,espectotal
 
 
@@ -1278,6 +1419,14 @@ def Mulpol(Hamer,Expe,M=70,graph=True):
                             Xref=Xref*np.eye(3)
                             h1+=sum(Xref[a,b]*(Sintothis(ilar,a)@Sintothis(jlar,b)) for a in range(3) for b in range(3))
             h1=np.asarray(h1,dtype=complex)
+            #Strains of each centre in the product space
+            gst,gze=[],[]
+            for pos,orka in enumerate(elka):
+                gsk,gzk=Strainops(Ham.Mulham[orka],Exp.Mexp[orka],dimerq[pos])
+                gst.extend(Kroexpand(op,pos,dimerq) for op in gsk)
+                gze.extend([Kroexpand(op,pos,dimerq) for op in axes] for axes in gzk)
+            gst=np.array(gst,dtype=complex).reshape(-1,dim,dim)
+            gze=np.array(gze,dtype=complex).reshape(-1,3,dim,dim)
             #For the total magnetic moment of the system
             stodx=np.zeros((dim,dim),dtype='complex')
             stody=np.zeros((dim,dim),dtype='complex')
@@ -1317,31 +1466,12 @@ def Mulpol(Hamer,Expe,M=70,graph=True):
                 if np.isclose(weight[omega],0):
                     continue
                 nx,ny,nz=iwas[omega],jwas[omega],kwas[omega]
-                currenttdo=(nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Exp.Mexp[0].Freq,Exp.Mexp[0].Temperature,stodx,stody,stodz,Ham.Mulham[0].eta)
+                currenttdo=(nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Exp.Mexp[0].Freq,Exp.Mexp[0].Temperature,stodx,stody,stodz,Ham.Mulham[0].eta,gst,gze)
                 ttdo.append(currenttdo)
             with threadpool_limits(limits=1,user_api='blas'):
                 partresult=Parallel(n_jobs=-3,backend="loky")(delayed(Betaparal)(t) for t in ttdo)
             #Calculate over the triangles
-            nodes=len(partresult)
-            mtrans=0
-            if nodes>0:
-                mtrans=max([len(res[0]) for res in partresult])
-            allres=np.zeros((nodes,mtrans),dtype=np.float64)
-            allint=np.zeros((nodes,mtrans),dtype=np.float64)
-            ntrans=np.zeros(nodes,dtype=np.int32)
-            for ide,(Bv,Iv) in enumerate(partresult):
-                na=len(Bv)
-                ntrans[ide]=na
-                if na>0:
-                    allres[ide,:na]=Bv
-                    allint[ide,:na]=Iv
-            sketch=np.zeros(Exp.Mexp[0].Points)
-            Bmin=Exp.Mexp[0].Frange[0]
-            dB=(Exp.Mexp[0].Frange[1]-Exp.Mexp[0].Frange[0])/(Exp.Mexp[0].Points-1)
-            Caltriangle(sketch,Bmin,dB,allres,allint,ntrans,hulk,weight)
-
-            #Convolution of the function to create the derivated spectrum
-            espectotal=Voigtconv(sketch,dB,Ham.Mulham[0].Hpp)
+            espectotal=Trianglespec(partresult,Exp.Mexp[0],Ham.Mulham[0].Hpp,hulk,weight)
             sumespct+=espectotal
             fild1=espac1
     if graph:
@@ -1428,6 +1558,10 @@ def Betaparal(args):
     
     eta : float
         Percentage of the voigitan profile that corresponds to a gaussian profile, from 0 to 1.
+    gst : np.array
+        Derivatives of the hamiltonian of the strains that do not depend on the field, from Strainops.
+    gze : np.array
+        Derivatives of the hamiltonian of the strains proportional to the field, from Strainops.
     
     Returns
     -------
@@ -1436,9 +1570,11 @@ def Betaparal(args):
         List of the resonant fields of the system.
     allesint : np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
+    widths : np.array
+        Standard deviations in mT of the gaussian lines due to the strains.
     
     '''
-    (nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Freq,Temp,isx,isy,isz,eta)=args
+    (nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Freq,Temp,isx,isy,isz,eta,gst,gze)=args
     nBlist=Blist1[:,np.newaxis,np.newaxis]
     h4=nx*hzex+ny*hzey+nz*hzez
     hzet=h4[np.newaxis,:,:]
@@ -1446,10 +1582,11 @@ def Betaparal(args):
     Elist1,Vlist1=np.linalg.eigh(h3)
     splines=cubichers(Blist1,Elist1,axis=0)
     Elist2=splines(Blist2)
-    resfield,intensy=Nresina(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h4)
+    gzn=nx*gze[:,0]+ny*gze[:,1]+nz*gze[:,2]
+    resfield,intensy,widths=Nresinaw(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h4,gst,gzn)
     if len(resfield)>0:
         allesint=np.array(intensy,dtype=np.float64)
         resfield=np.array(resfield,dtype=np.float64)
-        return resfield,allesint
+        return resfield,allesint,np.array(widths,dtype=np.float64)
     else:
-        return np.array([]),np.array([])
+        return np.array([]),np.array([]),np.array([])

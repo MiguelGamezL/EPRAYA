@@ -297,7 +297,7 @@ def EBoltfactor(Eghz,di,dj,Temp):
     return np.abs(popui-popuj)
     
 
-def EVoigt(rfields,inten,Blist,Hpp):
+def EVoigt(rfields,inten,Blist,Hpp,widths=None):
     '''
     Function for the calculation of the voigtian profile of singlecrystal samples. Follows the same structure that Voigtconv, making the convolution of the spectrum, using the resonant fields as reference.
 
@@ -312,6 +312,8 @@ def EVoigt(rfields,inten,Blist,Hpp):
         Array of the magnetic field of the spectrum.
     Hpp : list
         List of the gaussian and lorentzian contributions to the spectrum.
+    widths : np.array
+        Standard deviations in mT of the gaussian lines due to the strains, one for each resonance, added to those of Hpp.
 
     Returns 
     -------
@@ -326,7 +328,10 @@ def EVoigt(rfields,inten,Blist,Hpp):
     k=2*np.pi*np.arange(npad//2+1)/(npad*dB)
     #Voigt function definition
     fvoigt=(1j*k)*np.exp(-0.5*((Hpp[0]/2.0)*k)**2-(np.sqrt(3.0)/2.0*Hpp[1])*np.abs(k))
-    S=np.exp(-1j*np.outer(k,np.asarray(rfields,float)-Blist[0]))@np.asarray(inten,float)
+    lines=np.exp(-1j*np.outer(k,np.asarray(rfields,float)-Blist[0]))
+    if widths is not None and np.any(widths):
+        lines=lines*np.exp(-0.5*np.outer(k,np.asarray(widths,float))**2)
+    S=lines@np.asarray(inten,float)
     return np.fft.irfft(S*fvoigt,n=npad)[:n]/dB
 
 def Eresonant(Hamer,Expe,graph=True,table=True,relevance=1e-4,Mcolor=True):  #Function for finding the resonant fields and energies
@@ -453,6 +458,9 @@ def Eresonant(Hamer,Expe,graph=True,table=True,relevance=1e-4,Mcolor=True):  #Fu
     if np.any(Ham.Q):
         h1=h1+Qii(ix,iy,iz,Ham.Q,dim)
     h1=np.asarray(h1,dtype=complex)
+    gst,gze=Strainops(Ham,Exp,dim)
+    ndir=np.asarray(Exp.Fdirection,dtype=float)
+    gze=np.einsum('a,mabc->mbc',ndir/np.linalg.norm(ndir),gze)
     Blist=np.linspace(Exp.Frange[0],Exp.Frange[1],500)
     Elist,Vlist=EAdaptarray(Blist,h1,hze)
     #Now the values are calculated in the resonant fields.
@@ -467,6 +475,7 @@ def Eresonant(Hamer,Expe,graph=True,table=True,relevance=1e-4,Mcolor=True):  #Fu
     resfield=[]
     intensy=[]
     relev=[]
+    widths=[]
     for i in range(dim):
         for j in range(i+1,dim):
             def deltaE(b):
@@ -520,6 +529,7 @@ def Eresonant(Hamer,Expe,graph=True,table=True,relevance=1e-4,Mcolor=True):  #Fu
                         resfield.append(res.root)
                         intensy.append(prob*boltzman*gema)
                         relev.append(prob*gema)
+                        widths.append(Strainwidth(vecci,veccj,res.root,gma,gst,gze))
                 except ValueError:
                     pass
     #Discard the lower relevance resonances
@@ -533,10 +543,11 @@ def Eresonant(Hamer,Expe,graph=True,table=True,relevance=1e-4,Mcolor=True):  #Fu
         resonants=[resonants[k] for k in keep]
         resfield=[resfield[k] for k in keep]
         intensy=[intensy[k] for k in keep]
+        widths=[widths[k] for k in keep]
         for r in resonants:
             r['relevance']=r['relevance']/smax
     if len(resfield)>0:
-        inten1=EVoigt(np.asarray(resfield,dtype=float),np.asarray(intensy,dtype=float),espac1,Ham.Hpp)
+        inten1=EVoigt(np.asarray(resfield,dtype=float),np.asarray(intensy,dtype=float),espac1,Ham.Hpp,widths)
     else:
         inten1=np.zeros_like(espac1)
     if len(resfield)>0:
@@ -1015,6 +1026,9 @@ def Cristalfm(Hamer,Exp,relevance=1e-4):  #Function for finding the resonant fie
     if np.any(Ham.Q):
         h1=h1+Qii(ix,iy,iz,Ham.Q,dim)
     h1=np.asarray(h1,dtype=complex)
+    gst,gze=Strainops(Ham,Exp,dim)
+    ndir=np.asarray(Exp.Fdirection,dtype=float)
+    gze=np.einsum('a,mabc->mbc',ndir/np.linalg.norm(ndir),gze)
     Blist=np.linspace(Exp.Frange[0],Exp.Frange[1],500)
     Elist,Vlist=EAdaptarray(Blist,h1,hze)
     #Elist,Vlist=ERetrack(Blist,Elist,Vlist)
@@ -1028,6 +1042,7 @@ def Cristalfm(Hamer,Exp,relevance=1e-4):  #Function for finding the resonant fie
     resfield=[]
     intensy=[]
     relev=[]
+    widths=[]
     for i in range(dim):
         for j in range(i+1,dim):
             basis1=curvebasis[i]
@@ -1083,6 +1098,7 @@ def Cristalfm(Hamer,Exp,relevance=1e-4):  #Function for finding the resonant fie
                         resfield.append(res.root)
                         intensy.append(prob*boltzman*gema)
                         relev.append(prob*gema)
+                        widths.append(Strainwidth(vecci,veccj,res.root,gma,gst,gze))
                 except ValueError:
                     pass
     #Discard the lower relevance resonances
@@ -1096,10 +1112,11 @@ def Cristalfm(Hamer,Exp,relevance=1e-4):  #Function for finding the resonant fie
         resonants=[resonants[k] for k in keep]
         resfield=[resfield[k] for k in keep]
         intensy=[intensy[k] for k in keep]
+        widths=[widths[k] for k in keep]
         for r in resonants:
             r['relevance']=r['relevance']/smax
     if len(resfield)>0:
-        inten1=EVoigt(np.asarray(resfield,dtype=float),np.asarray(intensy,dtype=float),espac1,Ham.Hpp)
+        inten1=EVoigt(np.asarray(resfield,dtype=float),np.asarray(intensy,dtype=float),espac1,Ham.Hpp,widths)
     else:
         inten1=np.zeros_like(espac1)
     if len(resfield)>0:
@@ -1321,6 +1338,14 @@ def Music(Hamer,Exper,graph=True,table=True,relevance=1e-4):
                             Xref=Xref*np.eye(3)
                             h1+=sum(Xref[a,b]*(Sintothis(ilar,a)@Sintothis(jlar,b)) for a in range(3) for b in range(3))
             h1=np.asarray(h1,dtype=complex)
+            #Strains of each centre in the product space
+            gst,gze=[],[]
+            for pos,orka in enumerate(elka):
+                gsk,gzk=Strainops(Ham.Mulham[orka],Exp.Mexp[orka],dimerq[pos])
+                gst.extend(Kroexpand(op,pos,dimerq) for op in gsk)
+                gze.extend([Kroexpand(op,pos,dimerq) for op in axes] for axes in gzk)
+            gst=np.array(gst,dtype=complex).reshape(-1,dim,dim)
+            gze=np.array(gze,dtype=complex).reshape(-1,3,dim,dim)
             #For the total magnetic moment of the system
             stodx=np.zeros((dim,dim),dtype='complex')
             stody=np.zeros((dim,dim),dtype='complex')
@@ -1356,6 +1381,7 @@ def Music(Hamer,Exper,graph=True,table=True,relevance=1e-4):
             ndir=np.array(Exp.Mexp[0].Fdirection)
             ndir=ndir/np.linalg.norm(ndir)
             hze=ndir[0]*hzex+ndir[1]*hzey+ndir[2]*hzez
+            gze=np.einsum('a,mabc->mbc',ndir,gze)
             Sval=[Ham.Mulham[se].S for se in elka]
             Ival=[Ham.Mulham[ie].I for ie in elka]
             slit,nlit,transitions=MMsmi(Sval,Ival)
@@ -1375,6 +1401,7 @@ def Music(Hamer,Exper,graph=True,table=True,relevance=1e-4):
             resfield=[]
             intensy=[]
             relev=[]
+            widths=[]
             for i in range(dim):
                 for j in range(i+1,dim):
                     basis1=curvebasis[i]
@@ -1421,6 +1448,7 @@ def Music(Hamer,Exper,graph=True,table=True,relevance=1e-4):
                                 resfield.append(res.root)
                                 intensy.append(prob*boltzman*gema)
                                 relev.append(prob*gema)
+                                widths.append(Strainwidth(vecci,veccj,res.root,gma,gst,gze))
                         except ValueError:
                             pass
 
@@ -1434,8 +1462,9 @@ def Music(Hamer,Exper,graph=True,table=True,relevance=1e-4):
                 resonants=[resonants[k] for k in keep]
                 resfield=[resfield[k] for k in keep]
                 intensy=[intensy[k] for k in keep]
+                widths=[widths[k] for k in keep]
             if len(resfield)>0:
-                inten1=EVoigt(resfield,intensy,espac1,Ham.Mulham[0].Hpp)
+                inten1=EVoigt(resfield,intensy,espac1,Ham.Mulham[0].Hpp,widths)
             else:
                 inten1=np.zeros_like(espac1)
             sumespct+=inten1

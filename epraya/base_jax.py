@@ -53,8 +53,17 @@ from jax.scipy.linalg import expm as jexpm
 jx.config.update("jax_enable_x64", True)
 
 
+class Nostrain:
+    '''
+    Base of the jax-containers. The strains are only calculated by the numpy functions, so they are refused here instead of being ignored.
+    '''
+    def __setattr__(self,name,value):
+        if name.startswith(("gStrain","DStrain","AStrain")):
+            raise NotImplementedError(f"{name} is not available in the jax functions. Use epr.Start() with Powder, Eresonant, Mulpol or Music.")
+        object.__setattr__(self,name,value)
+
 @jaxdatclass
-class JHval:
+class JHval(Nostrain):
     '''
     Container jax-class for hamiltonial's parameters. Must be initialized with a variable like ``Ham``. To change one parameter use the sintaxis ``Ham.S=1/2``.
     
@@ -2226,7 +2235,7 @@ def Calresonant(Hamer,Expe,Nucl='None',diagram=False,hifi=False,ktra=None,info=F
     return Blist2,espectotal,h1,hzex,hzey,hzez,hmw
    
 @jaxdatclass
-class Mjhval:
+class Mjhval(Nostrain):
     '''
     Jax container class for the hamiltonial parameters of  two systems. Must be initialized with a variable like ``Ham``. For the nth-system, it can be change using ``Ham.SN=1/2``.
     

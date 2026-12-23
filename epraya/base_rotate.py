@@ -727,6 +727,7 @@ def Spectre(Hamer,Expe,Mcolor=True,phi=0,orient='Z'):
         h1=h1+Qii(ix,iy,iz,Ham.Q,dim)
 
     h1=np.asarray(h1,dtype=complex)
+    gst,gze=Strainops(Ham,Exp,dim)
     #Spectrum determination
     espectotal=np.zeros(Exp.Points)
     Blist1=np.linspace(Exp.Frange[0],Exp.Frange[1],500)
@@ -736,30 +737,12 @@ def Spectre(Hamer,Expe,Mcolor=True,phi=0,orient='Z'):
         if np.isclose(weight[omega],0):
             continue
         nx,ny,nz=iwas[omega],jwas[omega],kwas[omega]
-        currenttdo=(nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Exp.Freq,Exp.Temperature,isx,isy,isz,eta)
+        currenttdo=(nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Exp.Freq,Exp.Temperature,isx,isy,isz,eta,gst,gze)
         ttdo.append(currenttdo)
     with threadpool_limits(limits=1,user_api='blas'):
         partresult=Parallel(n_jobs=-3,backend="loky")(delayed(Omegaparal)(t) for t in ttdo)
     #Calculate over the triangles
-    nodes=len(partresult)
-    mtrans=0
-    if nodes>0:
-        mtrans=max([len(res[0]) for res in partresult])
-    allres=np.zeros((nodes,mtrans),dtype=np.float64)
-    allint=np.zeros((nodes,mtrans),dtype=np.float64)
-    ntrans=np.zeros(nodes,dtype=np.int32)
-    for ide,(Bv,Iv) in enumerate(partresult):
-        na=len(Bv)
-        ntrans[ide]=na
-        if na>0:
-            allres[ide,:na]=Bv
-            allint[ide,:na]=Iv
-    sketch=np.zeros(Exp.Points)
-    Bmin=Exp.Frange[0]
-    dB=(Exp.Frange[1]-Exp.Frange[0])/(Exp.Points-1)
-    Caltriangle(sketch,Bmin,dB,allres,allint,ntrans,hulk,weight)
-    #Convolution of the function to create the derivated spectrum
-    espectotal=Voigtconv(sketch,dB,Ham.Hpp)
+    espectotal=Trianglespec(partresult,Exp,Ham.Hpp,hulk,weight)
     if is_notebook():
         #Rotations
         direct=[]
