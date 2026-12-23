@@ -7,6 +7,7 @@ import pandas as pd
 import epraya as epr
 CM2MHZ=29979.2458
 config=json.load(open('cases.json'))
+nuclei=json.load(open('crystal_cases.json'))['nucl']
 Conditions=config['defaults']
 
 #Build the system from JSON file
@@ -21,6 +22,10 @@ def build(case,backend):
     for key in ('A','D','Q'):
         if key in system:
             Ham.__dict__[key]=np.asarray(system[key],float)*(CM2MHZ if units.get(key)=='cm-1' else 1.0)
+    if 'Bk4' in system:
+        Ham.Bk4=[float(x) for x in system['Bk4']]
+    if backend=='numpy':
+        Ham.Nucl=nuclei.get(case['id'],'None')   #JAX receives the nucleus as an argument of JPowder
     Ham.Hpp=system['Hpp']
     expcon={**Conditions['exp'],**case.get('exp',{})}
     Exp.Freq,Exp.Frange,Exp.Points,Exp.Temperature=expcon['Freq'],expcon['Frange'],expcon['Points'],expcon['Temperature']
@@ -67,16 +72,18 @@ for case in config['cases']:
     sims={}
     for backend in Conditions['backends']:
         if backend=='numpy':
-            f=epr.Powder  
+            f=epr.Powder
+            extra={}
         else:
             f=epr.JPowder
+            extra={'Nucl':nuclei.get(case['id'],'None')}
         for M in Ms:
             Ham, Exp=build(case,backend)
-            out,t1,tm,ts=timeit(lambda: f(Ham,Exp,M=M,graph=False),Conditions['timing']['repeats'])
+            out,t1,tm,ts=timeit(lambda: f(Ham,Exp,M=M,graph=False,**extra),Conditions['timing']['repeats'])
             B,spc=np.asarray(out[0]),np.asarray(out[1])
             assert np.allclose(B,ref['easyspin_ref']['B']),'Different field range'
             sims[(backend,M)]=spc
-            rows.append(dict(case=case['id'],group=case['group'],backend=backend,M=M,norient=len(epr.Delaunay(Exp,M)[0]),tfirst=t1,tmean=tm,tstd=ts))
+            rows.append(dict(case=case['id'],group=case['group'],backend=backend,M=M,norient=len(epr.Delaunay(Exp,M,Ham)[0]),tfirst=t1,tmean=tm,tstd=ts))
     for r in rows:
         if r['case']!=case['id']: 
             continue

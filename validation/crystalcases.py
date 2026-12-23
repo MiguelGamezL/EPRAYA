@@ -55,6 +55,8 @@ def cases():
         yield c,cr['nucl'].get(c['id']),cr['orientations']
 
 if __name__=='__main__':
+    #Starts a new file, so that it contains only one run
+    open('validation_cristal2.jsonl','w').close()
     for case,nucl,oris in cases():
         for o in oris:
             tag=f"{case['id'].replace(' ', '_')}_{o['id']}"
