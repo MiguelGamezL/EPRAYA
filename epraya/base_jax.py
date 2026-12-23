@@ -1705,7 +1705,7 @@ def JPowder(Hamer,Expe,Nucl='None',M=70,graph=True,ktra=None,ndev=None):
        :align: center
     
     '''
-    iwas,jwas,kwas,weight,hulk=Delaunay(Expe,M)
+    iwas,jwas,kwas,weight,hulk=Delaunay(Expe,M,Hamer)
     iwas,jwas,kwas,weight,hulk=jxn.array(iwas),jxn.array(jwas),jxn.array(kwas),jxn.array(weight),jxn.array(hulk)
     Blist,epc=JCalpowder(Hamer,Expe,iwas,jwas,kwas,weight,hulk,Nucl,ktra=ktra,ndev=ndev)
     if graph:
@@ -2626,7 +2626,7 @@ def Jcalmulta(maham,Expe,Nucl1='None',Nucl2='None',M=70,hifi=False,ktra=None,nde
     Ham2.S,Ham2.g,Ham2.I,Ham2.L,Ham2.A,Ham2.Q,Ham2.D,Ham2.lc,Ham2.Hpp,Ham2.eta=maham.S2,maham.g2,maham.I2,maham.L2,maham.A2,maham.Q2,maham.D2,maham.lc2,maham.Hpp,maham.eta
     Exp1.Freq,Exp1.Points,Exp1.Temperature,Exp1.Fdirection,Exp1.Frange,Exp1.Sampleframe,Exp1.Molframe,Exp1.gframe,Exp1.Aframe,Exp1.Dframe,Exp1.Qframe=Expe.Freq,Expe.Points,Expe.Temperature,Expe.Fdirection,Expe.Frange,Expe.Sampleframe1,Expe.Molframe1,Expe.gframe1,Expe.Aframe1,Expe.Dframe1,Expe.Qframe1
     Exp2.Freq,Exp2.Points,Exp2.Temperature,Exp2.Fdirection,Exp2.Frange,Exp2.Sampleframe,Exp2.Molframe,Exp2.gframe,Exp2.Aframe,Exp2.Dframe,Exp2.Qframe=Expe.Freq,Expe.Points,Expe.Temperature,Expe.Fdirection,Expe.Frange,Expe.Sampleframe2,Expe.Molframe2,Expe.gframe2,Expe.Aframe2,Expe.Dframe2,Expe.Qframe2
-    iwas,jwas,kwas,weight,hulk=Delaunay(Exp1,M)
+    iwas,jwas,kwas,weight,hulk=Delaunay([Exp1,Exp2],M,[Ham1,Ham2])
     iwas,jwas,kwas,weight,hulk=jxn.array(iwas),jxn.array(jwas),jxn.array(kwas),jxn.array(weight),jxn.array(hulk)
     if np.allclose(maham.X1_2,0.0) and np.allclose(maham.A1_2,0.0) and np.allclose(maham.A2_1,0.0):
         fielde,specs1=JCalpowder(Ham1,Exp1,iwas,jwas,kwas,weight,hulk,Nucl1,hifi=hifi,ktra=ktra,ndev=ndev)
@@ -3377,7 +3377,7 @@ def Jestimatek(SHam,dExp,Vary,param,M,Nucl='None',mode='p',nsamp=8,margin=1.5,se
     cands=[Fromsigtophy(param,SHam,Vary)[0]]
     cands+=[Fromsigtophy(jx.tree.map(lambda x: jx.random.uniform(k,x.shape),param),SHam,Vary)[0] for k in keys]
     if mode=='p':
-        iwas,jwas,kwas,weight,hulk=[jxn.array(a) for a in Delaunay(dExp,M)]
+        iwas,jwas,kwas,weight,hulk=[jxn.array(a) for a in Delaunay(dExp,M,SHam)]
         nm=lambda H: JCalpowder(H,dExp,iwas,jwas,kwas,weight,hulk,Nucl,ktra=1000,ndev=1,info=True)[3]
     else:
         nm=lambda H: Calresonant(H,dExp,Nucl,info=True)[7]
@@ -3512,7 +3512,7 @@ def Briggs(Hamer,Exp,Vary,expr,maximal=2000,eps=1e-11,mode='p',M=70,gtoler=1e-5,
           pass
       iwas,jwas,kwas,weight,hulk=None,None,None,None,None
       if mode=='p':
-          iwas,jwas,kwas,weight,hulk=Delaunay(Exp,M)
+          iwas,jwas,kwas,weight,hulk=Delaunay(Exp,M,Hamer)
           iwas,jwas,kwas,weight,hulk=jxn.array(iwas),jxn.array(jwas),jxn.array(kwas),jxn.array(weight),jxn.array(hulk)
 	  
       SHam=StaticHam()

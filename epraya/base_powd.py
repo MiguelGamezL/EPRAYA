@@ -446,9 +446,63 @@ def Boltfactor(Eghz,di,dj,Temp):
     popuj=boltz[dj]/Z
     return np.abs(popui-popuj)
 
+def Octants(Exp,Ham=None):
+    '''
+    Octants of the hemisphere needed for the powder average. The spectrum has D2h symmetry in the laboratory axes only if all
+    interaction tensors are diagonal there and the Stevens terms have q>=0 and even; one off-diagonal type leaves a monoclinic
+    axis (two octants) and any other case needs the four octants.
+    
+    Parameters
+    ----------
+    
+    Exp : Class or list
+        Container (or list of containers) with the experimental conditions.
+    Ham : Class or list
+        Container (or list of containers) with the Hamiltonian parameters, used for the Stevens terms.
+    
+    Returns
+    -------
+    signs : list
+        Signs (x,y,z) of the octants.
+    '''
+    Exps=list(getattr(Exp,'Mexp',Exp if isinstance(Exp,(list,tuple)) else [Exp]))
+    Hams=list(getattr(Ham,'Mulham',Ham if isinstance(Ham,(list,tuple)) else [Ham]))
+    off={'xy':False,'xz':False,'yz':False}
+    probe=np.diag([1.0,2.0,4.0])
+    rotated=False
+    for ex in Exps:
+        M=np.asarray(Rotationmat(ex),dtype=float)
+        rotated=rotated or not np.allclose(M,np.eye(3))
+        for fr in (ex.gframe,ex.Aframe,ex.Dframe,ex.Qframe):
+            fr=np.asarray(fr,dtype=float)
+            R=np.asarray(Rotmatrix(fr[0],fr[1],fr[2]),dtype=float)@M
+            T=R.T@probe@R
+            off['xy']|=bool(abs(T[0,1])>1e-6)
+            off['xz']|=bool(abs(T[0,2])>1e-6)
+            off['yz']|=bool(abs(T[1,2])>1e-6)
+    for ha in Hams:
+        if ha is None:
+            continue
+        for k,name in ((2,'Bk2'),(4,'Bk4'),(6,'Bk6')):
+            for q,v in zip(range(k,-k-1,-1),np.asarray(getattr(ha,name),dtype=float)):
+                if v==0:
+                    continue
+                if rotated:
+                    off={'xy':True,'xz':True,'yz':True}
+                elif q<0:
+                    off['yz' if q%2 else 'xy']=True
+                elif q%2:
+                    off['xz']=True
+    n=sum(off.values())
+    if n==0:
+        return [np.array([1,1,1])]
+    if n==1:
+        return [np.array([1,1,1]),np.array([1,-1,1]) if off['yz'] else np.array([-1,1,1])]
+    return [np.array([1,1,1]),np.array([-1,1,1]),np.array([1,-1,1]),np.array([-1,-1,1])]
+
 # Creates a plane where the triangle is created and then expanded to the surface of a
 #1 radius sphere, with a correction parameter of weight (solid angle projection)
-def Delaunay(Exp,M=70):
+def Delaunay(Exp,M=70,Ham=None):
     '''
     Implementation of a modificated version of the SOPHE method, in which all possible orientations of the system are represented as points over the surface of a radius 1 sphere, that can be divided pendending of the symmetries from the system. The points over the surface can be adapted using the Delaunay triangulation to a triangular grid of lenght *M*, with a weight for every triangle that counts for it's contribution in the spectrum.
     
@@ -460,6 +514,9 @@ def Delaunay(Exp,M=70):
     
     M : int
         Number of segments that compose the grid.
+    
+    Ham : Class
+        Container with the Hamiltonian parameters. Its Stevens terms are considered to choose the octants of the grid.
         
     Returns
     -------
@@ -503,20 +560,8 @@ def Delaunay(Exp,M=70):
             if j<M-i-1:
                 tris.append([imap[(i+1,j)],imap[(i+1,j+1)],imap[(i,j+1)]])
     lsimplices=np.array(tris)
-    #Symmetries definitions
-    gframe=np.asarray(Exp.gframe)
-    Dframe=np.asarray(Exp.Dframe)
-    Aframe=np.asarray(Exp.Aframe)
-    #Cubic, Axial and Rombic
-    if np.allclose(gframe,Dframe) and np.allclose(gframe,Aframe):
-        signs=[np.array([1,1,1])]
-    #Monoclinic
-    #Using the unique axis as Z for simplicity
-    elif (np.allclose(gframe[0],Aframe[0]) and np.allclose(gframe[1],Aframe[1])) or (np.allclose(gframe[0],Dframe[0]) and np.allclose(gframe[1],Dframe[1])) or (np.allclose(Aframe[0],Dframe[0]) and np.allclose(Aframe[1],Dframe[1])):
-        signs=[np.array([1,1,1]),np.array([-1,1,1])]
-    #Triclinic
-    else:
-        signs=[np.array([1,1,1]),np.array([-1,1,1]),np.array([1,-1,1]),np.array([-1,-1,1])]
+    #Octants required by the symmetry of all the interactions
+    signs=Octants(Exp,Ham)
     avector=[]
     aweight=[]
     atris=[]
@@ -832,7 +877,7 @@ def Powder(Hamer,Expe,M=70,graph=True):  #Method ASG
        :alt: Plot of the Powder function
        :align: center
     '''
-    iwas,jwas,kwas,weight,hulk=Delaunay(Expe,M)
+    iwas,jwas,kwas,weight,hulk=Delaunay(Expe,M,Hamer)
     Bfield,Intensity=Calpowder(Hamer,Expe,iwas,jwas,kwas,weight,hulk)
     if graph:
         if is_notebook():
@@ -1091,7 +1136,7 @@ def Mulpol(Hamer,Expe,M=70,graph=True):
        :align: center
     '''
     Ham=deepcopy(Hamer)
-    iwas,jwas,kwas,weight,hulk=Delaunay(Expe.Mexp[0],M)
+    iwas,jwas,kwas,weight,hulk=Delaunay(Expe,M,Hamer)
     numberes=len(Ham.Mulham)
     for inka in range(0,numberes):
         Expe.Mexp[inka].Freq=Expe.Mexp[0].Freq
