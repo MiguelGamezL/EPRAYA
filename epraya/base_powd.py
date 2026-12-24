@@ -591,6 +591,81 @@ def Delaunay(Exp,M=70,Ham=None):
     return uvectors[:,0],uvectors[:,1],uvectors[:,2],uweight,hulk
 
 @njit
+def Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
+    '''
+    Same calculation of Nresina, returning also the identity of each resonance.
+    
+    Parameters
+    ----------
+    
+    Blist,...,h2 :
+        See Nresina.
+        
+    Returns
+    -------
+    resfield : list
+        List of the resonant fields of the system.
+    intensy : list
+        List of the intensity of the spectrum, evaluated in the resonant fields.
+    labels : list
+        Identity of each resonance: pair of levels, number of resonances of the pair and position among them. The same resonance has the same value in neighbour orientations.
+    '''
+
+    resfield=[]
+    intensy=[]
+    labels=[]
+    Bstart=Blist2[0]
+    dB2=(Blist2[-1]-Blist2[0])/(len(Blist2)-1)
+    for i in range(dim):
+        for j in range(i+1,dim):
+            diffv=np.abs(Elist[:,j]-Elist[:,i])-Freq
+            first=len(resfield)
+            for k in range(len(diffv)-1):
+                if (diffv[k]*diffv[k+1]<=0.0) and (diffv[k]!=diffv[k+1]):
+                    dEk=diffv[k]
+                    dEk1=diffv[k+1]
+                    t=-dEk/(dEk1-dEk)
+                    res=Blist[k]+(t*(Blist[k+1]-Blist[k]))
+                    if res>Blist[0]+2:
+                        #Interpolate for intensities
+                        ic=int((res-Bstart)/dB2)
+                        if ic>=len(Blist2)-1:
+                            ic=len(Blist2)-2
+                        tc=(res-Blist2[ic])/dB2
+                        vi0=np.ascontiguousarray(Vlist[ic,:,i])
+                        vi1=np.ascontiguousarray(Vlist[ic+1,:,i])
+                        vj0=np.ascontiguousarray(Vlist[ic,:,j])
+                        vj1=np.ascontiguousarray(Vlist[ic+1,:,j])
+                        vik=(1.0-tc)*vi0+tc*vi1
+                        vjk=(1.0-tc)*vj0+tc*vj1
+                        vik=vik/np.linalg.norm(vik)
+                        vjk=vjk/np.linalg.norm(vjk)
+                        #Probability definition and interpolation
+                        Tx=np.dot(vjk.conj().T,np.dot(isx,vik))
+                        Ty=np.dot(vjk.conj().T,np.dot(isy,vik))
+                        Tz=np.dot(vjk.conj().T,np.dot(isz,vik))
+                        M2=np.abs(Tx)**2+np.abs(Ty)**2+np.abs(Tz)**2
+                        #Part that is parallel to B
+                        Mn=nx*Tx+ny*Ty+nz*Tz
+                        prob=M2-np.abs(Mn)**2
+                        #Frecuency to field
+                        dert=np.real(np.dot(np.conj(vik),np.dot(h2,vik)))
+                        izrt=np.real(np.dot(np.conj(vjk),np.dot(h2,vjk)))
+                        gma=np.abs(izrt-dert)
+                        if gma<1e-6:
+                            gma=1e-6
+                        gema=1.0/gma
+                        Energz=(1.0-t)*Elist[k]+t*Elist[k+1]
+                        boltzman=Boltfactor(Energz,i,j,Tem)
+                        resfield.append(res)
+                        intensy.append(prob*boltzman*gema)
+            #Identity: pair of levels, number of resonances of the pair and position among them
+            total=len(resfield)-first
+            for k in range(total):
+                labels.append(((i*dim+j)*1000+total)*1000+k)
+    return resfield,intensy,labels
+
+@njit
 def Nresina(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
 
     '''
@@ -635,55 +710,9 @@ def Nresina(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
         List of the resonant fields of the system.
     intensy : list
         List of the intensity of the spectrum, evaluated in the resonant fields.
-    ''' 
-    resfield=[]
-    intensy=[]
-    Bstart=Blist2[0]
-    dB2=(Blist2[-1]-Blist2[0])/(len(Blist2)-1)
-    for i in range(dim):
-        for j in range(i+1,dim):
-            diffv=np.abs(Elist[:,j]-Elist[:,i])-Freq
-            for k in range(len(diffv)-1):
-                if (diffv[k]*diffv[k+1]<=0.0) and (diffv[k]!=diffv[k+1]):
-                    dEk=diffv[k]
-                    dEk1=diffv[k+1]
-                    t=-dEk/(dEk1-dEk)
-                    res=Blist[k]+(t*(Blist[k+1]-Blist[k]))
-                    if res>Blist[0]+2:
-                        #Interpolate for intensities
-                        ic=int((res-Bstart)/dB2)
-                        if ic>=len(Blist2)-1:
-                            ic=len(Blist2)-2
-                        tc=(res-Blist2[ic])/dB2
-                        vi0=np.ascontiguousarray(Vlist[ic,:,i])
-                        vi1=np.ascontiguousarray(Vlist[ic+1,:,i])
-                        vj0=np.ascontiguousarray(Vlist[ic,:,j])
-                        vj1=np.ascontiguousarray(Vlist[ic+1,:,j])
-                        vik=(1.0-tc)*vi0+tc*vi1
-                        vjk=(1.0-tc)*vj0+tc*vj1
-                        vik=vik/np.linalg.norm(vik)
-                        vjk=vjk/np.linalg.norm(vjk)
-                        #Probability definition and interpolation
-                        Tx=np.dot(vjk.conj().T,np.dot(isx,vik))
-                        Ty=np.dot(vjk.conj().T,np.dot(isy,vik))
-                        Tz=np.dot(vjk.conj().T,np.dot(isz,vik))
-                        M2=np.abs(Tx)**2+np.abs(Ty)**2+np.abs(Tz)**2
-                        #Part that is parallel to B
-                        Mn=nx*Tx+ny*Ty+nz*Tz
-                        prob=M2-np.abs(Mn)**2
-                        #Frecuency to field
-                        dert=np.real(np.dot(np.conj(vik),np.dot(h2,vik)))
-                        izrt=np.real(np.dot(np.conj(vjk),np.dot(h2,vjk)))
-                        gma=np.abs(izrt-dert)
-                        if gma<1e-6:
-                            gma=1e-6
-                        gema=1.0/gma
-                        Energz=(1.0-t)*Elist[k]+t*Elist[k+1]
-                        boltzman=Boltfactor(Energz,i,j,Tem)
-                        resfield.append(res)
-                        intensy.append(prob*boltzman*gema)
+    '''
+    resfield,intensy,_=Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2)
     return resfield,intensy
-
 
 def Omegaparal(args):
     '''
@@ -745,6 +774,8 @@ def Omegaparal(args):
         List of the resonant fields of the system.
     allesint : np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
+    labels : np.array
+        Identity of each resonance, from Nresinaw.
     
     '''
     (nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Freq,Temp,isx,isy,isz,eta)=args
@@ -752,17 +783,17 @@ def Omegaparal(args):
     #Elist1,Vlist1=Pretrack(Elist1,Vlist1)
     splines=cubichers(Blist1,Elist1,axis=0)
     Elist2=splines(Blist2)
-    resfield,intensy=Nresina(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h2)
+    resfield,intensy,labels=Nresinaw(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h2)
     if len(resfield)>0:
         allesint=np.array(intensy,dtype=np.float64)
         resfield=np.array(resfield,dtype=np.float64)
-        return resfield,allesint
+        return resfield,allesint,np.array(labels,dtype=np.int64)
     else:
-        return np.array([]),np.array([])
+        return np.array([]),np.array([]),np.array([],dtype=np.int64)
 
 
 @njit
-def Caltriangle(sketch,Bmin,dB,allres,allint,transi,hulk,weight):
+def Caltriangle(sketch,Bmin,dB,allres,allint,labels,hulk,weight):
     '''
     Creates a sketch spectrum using a barycentral mesh of triangles to calculate the contribution of the resonant fields and their intensities in the final spectrum. The result of this process is later convolute to generate the corrected EPR spectrum. 
     
@@ -784,8 +815,8 @@ def Caltriangle(sketch,Bmin,dB,allres,allint,transi,hulk,weight):
     allint : np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
         
-    transi : list
-        List of the possible transitions between the energy levels, related to the resonant fields.
+    labels : np.array
+        Identity of each resonant field, with the shape of allres and in increasing order in each row: pair of levels, number of resonances of the pair and position among them. The empty places have the maximum integer.
     
     hulk : np.array
         Smaller convex poligon tha contains all the points require for the simulation.
@@ -798,37 +829,88 @@ def Caltriangle(sketch,Bmin,dB,allres,allint,transi,hulk,weight):
     #Barycentral mesh of triangles
     numd=20  # Resolution
     tpoints=(numd*(numd+1))/2.0
+    ncol=labels.shape[1]
+    empty=np.iinfo(np.int64).max
     for tx in range(len(hulk)):
         i1=hulk[tx,0]
         i2=hulk[tx,1]
         i3=hulk[tx,2]
-        n1=transi[i1]
-        n2=transi[i2]
-        n3=transi[i3]
-        #Same number of transitions
-        if n1==n2 and n2==n3 and n1>0:
-            weig=(weight[i1]+weight[i2]+weight[i3])/3.0
-            pointweg=weig/tpoints
-            for eins in range(0,n1):
-                B1,B2,B3=allres[i1,eins],allres[i2,eins],allres[i3,eins]
-                I1,I2,I3=allint[i1,eins],allint[i2,eins],allint[i3,eins]
-                for i in range(numd):
-                    for j in range(numd-i):
-                        k=numd-1-i-j
-                        w1=i/(numd-1)
-                        w2=j/(numd-1)
-                        w3=k/(numd-1)
-                        Bin=w1*B1+w2*B2+w3*B3
-                        Iint=w1*I1+w2*I2+w3*I3
-                        xdam=(Bin-Bmin)/dB
-                        igdam=int(np.floor(xdam))
-                        frac=xdam-igdam
-                        #If it is outside the range
-                        if 0 <=igdam<len(sketch):
-                            sketch[igdam]+=Iint*pointweg*(1.0-frac)
-                        if 0<=igdam+1<len(sketch):
-                            sketch[igdam+1]+=Iint*pointweg*frac
+        pointweg=(weight[i1]+weight[i2]+weight[i3])/3.0/tpoints
+        c2=0
+        c3=0
+        for c1 in range(ncol):
+            lab=labels[i1,c1]
+            if lab==empty:
+                break
+            #Same resonance in the three vertices. One that is lost in a vertex doesn't affect the others
+            while c2<ncol-1 and labels[i2,c2]<lab:
+                c2+=1
+            while c3<ncol-1 and labels[i3,c3]<lab:
+                c3+=1
+            if labels[i2,c2]!=lab or labels[i3,c3]!=lab:
+                continue
+            B1,B2,B3=allres[i1,c1],allres[i2,c2],allres[i3,c3]
+            I1,I2,I3=allint[i1,c1],allint[i2,c2],allint[i3,c3]
+            for i in range(numd):
+                for j in range(numd-i):
+                    k=numd-1-i-j
+                    w1=i/(numd-1)
+                    w2=j/(numd-1)
+                    w3=k/(numd-1)
+                    Bin=w1*B1+w2*B2+w3*B3
+                    Iint=w1*I1+w2*I2+w3*I3
+                    xdam=(Bin-Bmin)/dB
+                    igdam=int(np.floor(xdam))
+                    frac=xdam-igdam
+                    #If it is outside the range
+                    if 0 <=igdam<len(sketch):
+                        sketch[igdam]+=Iint*pointweg*(1.0-frac)
+                    if 0<=igdam+1<len(sketch):
+                        sketch[igdam+1]+=Iint*pointweg*frac
 
+def Trianglespec(partresult,Exp,Hpp,hulk,weight):
+    '''
+    Adds the resonances of all the orientations over the triangles of the grid and gives them their line shape.
+    
+    Parameters
+    ----------
+    
+    partresult : list
+        Output of Omegaparal or Betaparal for each orientation: resonant fields, intensities and identity of the resonances.
+    Exp : Class
+        Container for the experimental conditions.
+    Hpp : list
+        Peak to peak distance in mT, for gaussian and lorentzian profiles.
+    hulk : np.array
+        Triangles of the grid.
+    weight : np.array
+        Weight of each orientation.
+        
+    Returns
+    -------
+    
+    espec : np.array
+        EPR spectrum.
+    '''
+    nodes=len(partresult)
+    mtrans=0
+    if nodes>0:
+        mtrans=max([len(res[0]) for res in partresult])
+    allres=np.zeros((nodes,mtrans),dtype=np.float64)
+    allint=np.zeros((nodes,mtrans),dtype=np.float64)
+    labels=np.full((nodes,mtrans),np.iinfo(np.int64).max,dtype=np.int64)
+    for ide,(Bv,Iv,Lv) in enumerate(partresult):
+        na=len(Bv)
+        if na>0:
+            allres[ide,:na]=Bv
+            allint[ide,:na]=Iv
+            labels[ide,:na]=Lv
+    sketch=np.zeros(Exp.Points)
+    Bmin=Exp.Frange[0]
+    dB=(Exp.Frange[1]-Exp.Frange[0])/(Exp.Points-1)
+    Caltriangle(sketch,Bmin,dB,allres,allint,labels,hulk,weight)
+    #Convolution of the function to create the derivated spectrum
+    return Voigtconv(sketch,dB,Hpp)
 
 def Powder(Hamer,Expe,M=70,graph=True):  #Method ASG
     '''
@@ -1063,25 +1145,7 @@ def Calpowder(Hamer,Expe,iwas,jwas,kwas,weight,hulk):
     with threadpool_limits(limits=1,user_api='blas'):
         partresult=Parallel(n_jobs=-3,backend="loky")(delayed(Omegaparal)(t) for t in ttdo)
     #Calculate over the triangles
-    nodes=len(partresult)
-    mtrans=0
-    if nodes>0:
-        mtrans=max([len(res[0]) for res in partresult])
-    allres=np.zeros((nodes,mtrans),dtype=np.float64)
-    allint=np.zeros((nodes,mtrans),dtype=np.float64)
-    ntrans=np.zeros(nodes,dtype=np.int32)
-    for ide,(Bv,Iv) in enumerate(partresult):
-        na=len(Bv)
-        ntrans[ide]=na
-        if na>0:
-            allres[ide,:na]=Bv
-            allint[ide,:na]=Iv
-    sketch=np.zeros(Exp.Points)
-    Bmin=Exp.Frange[0]
-    dB=(Exp.Frange[1]-Exp.Frange[0])/(Exp.Points-1)
-    Caltriangle(sketch,Bmin,dB,allres,allint,ntrans,hulk,weight)
-    #Convolution of the function to create the derivated spectrum
-    espectotal=Voigtconv(sketch,dB,Ham.Hpp)
+    espectotal=Trianglespec(partresult,Exp,Ham.Hpp,hulk,weight)
     return espac1,espectotal
 
 
@@ -1322,26 +1386,7 @@ def Mulpol(Hamer,Expe,M=70,graph=True):
             with threadpool_limits(limits=1,user_api='blas'):
                 partresult=Parallel(n_jobs=-3,backend="loky")(delayed(Betaparal)(t) for t in ttdo)
             #Calculate over the triangles
-            nodes=len(partresult)
-            mtrans=0
-            if nodes>0:
-                mtrans=max([len(res[0]) for res in partresult])
-            allres=np.zeros((nodes,mtrans),dtype=np.float64)
-            allint=np.zeros((nodes,mtrans),dtype=np.float64)
-            ntrans=np.zeros(nodes,dtype=np.int32)
-            for ide,(Bv,Iv) in enumerate(partresult):
-                na=len(Bv)
-                ntrans[ide]=na
-                if na>0:
-                    allres[ide,:na]=Bv
-                    allint[ide,:na]=Iv
-            sketch=np.zeros(Exp.Mexp[0].Points)
-            Bmin=Exp.Mexp[0].Frange[0]
-            dB=(Exp.Mexp[0].Frange[1]-Exp.Mexp[0].Frange[0])/(Exp.Mexp[0].Points-1)
-            Caltriangle(sketch,Bmin,dB,allres,allint,ntrans,hulk,weight)
-
-            #Convolution of the function to create the derivated spectrum
-            espectotal=Voigtconv(sketch,dB,Ham.Mulham[0].Hpp)
+            espectotal=Trianglespec(partresult,Exp.Mexp[0],Ham.Mulham[0].Hpp,hulk,weight)
             sumespct+=espectotal
             fild1=espac1
     if graph:
@@ -1436,6 +1481,8 @@ def Betaparal(args):
         List of the resonant fields of the system.
     allesint : np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
+    labels : np.array
+        Identity of each resonance, from Nresinaw.
     
     '''
     (nx,ny,nz,Blist1,Blist2,h1,hzex,hzey,hzez,dim,Freq,Temp,isx,isy,isz,eta)=args
@@ -1446,10 +1493,10 @@ def Betaparal(args):
     Elist1,Vlist1=np.linalg.eigh(h3)
     splines=cubichers(Blist1,Elist1,axis=0)
     Elist2=splines(Blist2)
-    resfield,intensy=Nresina(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h4)
+    resfield,intensy,labels=Nresinaw(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h4)
     if len(resfield)>0:
         allesint=np.array(intensy,dtype=np.float64)
         resfield=np.array(resfield,dtype=np.float64)
-        return resfield,allesint
+        return resfield,allesint,np.array(labels,dtype=np.int64)
     else:
-        return np.array([]),np.array([])
+        return np.array([]),np.array([]),np.array([],dtype=np.int64)

@@ -741,25 +741,7 @@ def Spectre(Hamer,Expe,Mcolor=True,phi=0,orient='Z'):
     with threadpool_limits(limits=1,user_api='blas'):
         partresult=Parallel(n_jobs=-3,backend="loky")(delayed(Omegaparal)(t) for t in ttdo)
     #Calculate over the triangles
-    nodes=len(partresult)
-    mtrans=0
-    if nodes>0:
-        mtrans=max([len(res[0]) for res in partresult])
-    allres=np.zeros((nodes,mtrans),dtype=np.float64)
-    allint=np.zeros((nodes,mtrans),dtype=np.float64)
-    ntrans=np.zeros(nodes,dtype=np.int32)
-    for ide,(Bv,Iv) in enumerate(partresult):
-        na=len(Bv)
-        ntrans[ide]=na
-        if na>0:
-            allres[ide,:na]=Bv
-            allint[ide,:na]=Iv
-    sketch=np.zeros(Exp.Points)
-    Bmin=Exp.Frange[0]
-    dB=(Exp.Frange[1]-Exp.Frange[0])/(Exp.Points-1)
-    Caltriangle(sketch,Bmin,dB,allres,allint,ntrans,hulk,weight)
-    #Convolution of the function to create the derivated spectrum
-    espectotal=Voigtconv(sketch,dB,Ham.Hpp)
+    espectotal=Trianglespec(partresult,Exp,Ham.Hpp,hulk,weight)
     if is_notebook():
         #Rotations
         direct=[]
