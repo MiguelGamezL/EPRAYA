@@ -33,7 +33,7 @@ For further instructions on installation and common question, see the [documenta
 - Identification of energy levels and resonant fields.
 - Data fitting with Nelder Mead, Metropolis, Genetic Algorithm, Least Squares and ADAM.
 - Plots angular dependance, enegy diagrams, EPR intensity and Absorption curves.
-- JAX implemenetation for GPU compatability.
+- JAX implementation for GPU compatability.
 
 ## Documentation
 
