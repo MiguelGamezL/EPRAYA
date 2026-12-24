@@ -123,6 +123,16 @@ def test_sign_of_B43():
     assert l2(*s) < 0.01
 
 
+@pytest.mark.parametrize("jaxmode", [False, True])
+def test_powder_when_some_transitions_appear_and_vanish(jaxmode):
+    """S=5/2 with D near the microwave quantum: the number of resonances changes with the orientation, and losing one
+    of them in a triangle cannot remove the others. The spectrum must not depend on the grid."""
+    par = dict(S=2.5, g=np.array([2.]*3), D=[1200., 200.], Hpp=[4., 0.], Frange=[50, 600])
+    a = powder(*system(jaxmode, **par), 50, jaxmode)
+    b = powder(*system(jaxmode, **par), 25, jaxmode)
+    assert l2(a, b) < 0.06
+
+
 def test_backends_agree_narrow_lines():
     par = dict(S=1.5, g=np.array([1.96, 1.96, 1.97]), D=np.array([500., 1500.]), Hpp=[0., 0.5], Frange=[100, 500], Points=2048)
     a, b = powder(*system(**par), 40), powder(*system(True, **par), 40, True)

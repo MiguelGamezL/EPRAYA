@@ -47,7 +47,7 @@ Intensity and resonant fields functions
    * - :doc:`epraya.Nresina <Nresina>`
      - Determinates the resonant fields and intensities of the spectrum using the expression for the first order perturbation limit.
    * - :doc:`epraya.Nresinaw <Nresinaw>`
-     - Same calculation of Nresina with the width of each resonance due to the strains.
+     - Same calculation of Nresina with the identity and the width due to the strains of each resonance.
    * - :doc:`epraya.Boltfactor <Boltfactor>`
      - Calculates the Boltzmann distribution for the intensity.
    * - :doc:`epraya.Caltriangle <Caltriangle>`

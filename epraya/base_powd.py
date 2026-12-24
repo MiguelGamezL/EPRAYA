@@ -598,7 +598,7 @@ def Delaunay(Exp,M=70,Ham=None):
 @njit
 def Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2,gst,gze):
     '''
-    Same calculation of Nresina, returning also the width of each resonance due to the strains.
+    Same calculation of Nresina, returning also the identity of each resonance and its width due to the strains.
     
     Parameters
     ----------
@@ -616,18 +616,22 @@ def Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2,gst,g
         List of the resonant fields of the system.
     intensy : list
         List of the intensity of the spectrum, evaluated in the resonant fields.
+    labels : list
+        Identity of each resonance: pair of levels, number of resonances of the pair and position among them. The same resonance has the same value in neighbour orientations.
     widths : list
         Standard deviations in mT of the gaussian lines due to the strains.
     '''
 
     resfield=[]
     intensy=[]
+    labels=[]
     widths=[]
     Bstart=Blist2[0]
     dB2=(Blist2[-1]-Blist2[0])/(len(Blist2)-1)
     for i in range(dim):
         for j in range(i+1,dim):
             diffv=np.abs(Elist[:,j]-Elist[:,i])-Freq
+            first=len(resfield)
             for k in range(len(diffv)-1):
                 if (diffv[k]*diffv[k+1]<=0.0) and (diffv[k]!=diffv[k+1]):
                     dEk=diffv[k]
@@ -674,7 +678,11 @@ def Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2,gst,g
                         for p in range(gze.shape[0]):
                             var+=(res*np.real(np.dot(np.conj(vjk),np.dot(gze[p],vjk))-np.dot(np.conj(vik),np.dot(gze[p],vik))))**2
                         widths.append(gema*np.sqrt(var))
-    return resfield,intensy,widths
+            #Identity: pair of levels, number of resonances of the pair and position among them
+            total=len(resfield)-first
+            for k in range(total):
+                labels.append(((i*dim+j)*1000+total)*1000+k)
+    return resfield,intensy,labels,widths
 
 @njit
 def Nresina(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
@@ -723,7 +731,7 @@ def Nresina(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2):
         List of the intensity of the spectrum, evaluated in the resonant fields.
     '''
     none=np.zeros((0,dim,dim),dtype=np.complex128)
-    resfield,intensy,_=Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2,none,none)
+    resfield,intensy,_,_=Nresinaw(Blist,Blist2,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,h2,none,none)
     return resfield,intensy
 
 def Omegaparal(args):
@@ -790,6 +798,8 @@ def Omegaparal(args):
         List of the resonant fields of the system.
     allesint : np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
+    labels : np.array
+        Identity of each resonance, from Nresinaw.
     widths : np.array
         Standard deviations in mT of the gaussian lines due to the strains.
     
@@ -800,17 +810,17 @@ def Omegaparal(args):
     splines=cubichers(Blist1,Elist1,axis=0)
     Elist2=splines(Blist2)
     gzn=nx*gze[:,0]+ny*gze[:,1]+nz*gze[:,2]
-    resfield,intensy,widths=Nresinaw(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h2,gst,gzn)
+    resfield,intensy,labels,widths=Nresinaw(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h2,gst,gzn)
     if len(resfield)>0:
         allesint=np.array(intensy,dtype=np.float64)
         resfield=np.array(resfield,dtype=np.float64)
-        return resfield,allesint,np.array(widths,dtype=np.float64)
+        return resfield,allesint,np.array(labels,dtype=np.int64),np.array(widths,dtype=np.float64)
     else:
-        return np.array([]),np.array([]),np.array([])
+        return np.array([]),np.array([]),np.array([],dtype=np.int64),np.array([])
 
 
 @njit
-def Caltriangle(sketch,Bmin,dB,allres,allint,transi,hulk,weight):
+def Caltriangle(sketch,Bmin,dB,allres,allint,labels,hulk,weight):
     '''
     Creates a sketch spectrum using a barycentral mesh of triangles to calculate the contribution of the resonant fields and their intensities in the final spectrum. The result of this process is later convolute to generate the corrected EPR spectrum. 
     
@@ -832,8 +842,8 @@ def Caltriangle(sketch,Bmin,dB,allres,allint,transi,hulk,weight):
     allint : np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
         
-    transi : list
-        List of the possible transitions between the energy levels, related to the resonant fields.
+    labels : np.array
+        Identity of each resonant field, with the shape of allres and in increasing order in each row: pair of levels, number of resonances of the pair and position among them. The empty places have the maximum integer.
     
     hulk : np.array
         Smaller convex poligon tha contains all the points require for the simulation.
@@ -846,40 +856,47 @@ def Caltriangle(sketch,Bmin,dB,allres,allint,transi,hulk,weight):
     #Barycentral mesh of triangles
     numd=20  # Resolution
     tpoints=(numd*(numd+1))/2.0
+    ncol=labels.shape[1]
+    empty=np.iinfo(np.int64).max
     for tx in range(len(hulk)):
         i1=hulk[tx,0]
         i2=hulk[tx,1]
         i3=hulk[tx,2]
-        n1=transi[i1]
-        n2=transi[i2]
-        n3=transi[i3]
-        #Same number of transitions
-        if n1==n2 and n2==n3 and n1>0:
-            weig=(weight[i1]+weight[i2]+weight[i3])/3.0
-            pointweg=weig/tpoints
-            for eins in range(0,n1):
-                B1,B2,B3=allres[i1,eins],allres[i2,eins],allres[i3,eins]
-                I1,I2,I3=allint[i1,eins],allint[i2,eins],allint[i3,eins]
-                for i in range(numd):
-                    for j in range(numd-i):
-                        k=numd-1-i-j
-                        w1=i/(numd-1)
-                        w2=j/(numd-1)
-                        w3=k/(numd-1)
-                        Bin=w1*B1+w2*B2+w3*B3
-                        Iint=w1*I1+w2*I2+w3*I3
-                        xdam=(Bin-Bmin)/dB
-                        igdam=int(np.floor(xdam))
-                        frac=xdam-igdam
-                        #If it is outside the range
-                        if 0 <=igdam<len(sketch):
-                            sketch[igdam]+=Iint*pointweg*(1.0-frac)
-                        if 0<=igdam+1<len(sketch):
-                            sketch[igdam+1]+=Iint*pointweg*frac
-
+        pointweg=(weight[i1]+weight[i2]+weight[i3])/3.0/tpoints
+        c2=0
+        c3=0
+        for c1 in range(ncol):
+            lab=labels[i1,c1]
+            if lab==empty:
+                break
+            #Same resonance in the three vertices. One that is lost in a vertex doesn't affect the others
+            while c2<ncol-1 and labels[i2,c2]<lab:
+                c2+=1
+            while c3<ncol-1 and labels[i3,c3]<lab:
+                c3+=1
+            if labels[i2,c2]!=lab or labels[i3,c3]!=lab:
+                continue
+            B1,B2,B3=allres[i1,c1],allres[i2,c2],allres[i3,c3]
+            I1,I2,I3=allint[i1,c1],allint[i2,c2],allint[i3,c3]
+            for i in range(numd):
+                for j in range(numd-i):
+                    k=numd-1-i-j
+                    w1=i/(numd-1)
+                    w2=j/(numd-1)
+                    w3=k/(numd-1)
+                    Bin=w1*B1+w2*B2+w3*B3
+                    Iint=w1*I1+w2*I2+w3*I3
+                    xdam=(Bin-Bmin)/dB
+                    igdam=int(np.floor(xdam))
+                    frac=xdam-igdam
+                    #If it is outside the range
+                    if 0 <=igdam<len(sketch):
+                        sketch[igdam]+=Iint*pointweg*(1.0-frac)
+                    if 0<=igdam+1<len(sketch):
+                        sketch[igdam+1]+=Iint*pointweg*frac
 
 @njit
-def Caltrianglew(sketch,widths,Bmin,dB,allres,allint,allwid,transi,hulk,weight):
+def Caltrianglew(sketch,widths,Bmin,dB,allres,allint,allwid,labels,hulk,weight):
     '''
     Same calculation of Caltriangle with a width for each resonance. The contribution of each point is shared between the two sketches with the nearest widths, in such a way that the variance of the line is exact.
 
@@ -892,45 +909,58 @@ def Caltrianglew(sketch,widths,Bmin,dB,allres,allint,allwid,transi,hulk,weight):
         Standard deviations in mT that correspond to the rows of sketch, in increasing order and starting from zero.
     allwid : np.array
         Standard deviations in mT of the resonances of the system.
-    Bmin,dB,allres,allint,transi,hulk,weight :
+    Bmin,dB,allres,allint,labels,hulk,weight :
         See Caltriangle.
         
     '''
     numd=20  # Resolution
     tpoints=(numd*(numd+1))/2.0
-    npoints=sketch.shape[1]
+    ncol=labels.shape[1]
+    empty=np.iinfo(np.int64).max
     for tx in range(len(hulk)):
         i1=hulk[tx,0]
         i2=hulk[tx,1]
         i3=hulk[tx,2]
-        n1=transi[i1]
-        n2=transi[i2]
-        n3=transi[i3]
-        #Same number of transitions
-        if n1==n2 and n2==n3 and n1>0:
-            pointweg=(weight[i1]+weight[i2]+weight[i3])/3.0/tpoints
-            for eins in range(0,n1):
-                for i in range(numd):
-                    for j in range(numd-i):
-                        w1=i/(numd-1)
-                        w2=j/(numd-1)
-                        w3=(numd-1-i-j)/(numd-1)
-                        Bin=w1*allres[i1,eins]+w2*allres[i2,eins]+w3*allres[i3,eins]
-                        Iint=(w1*allint[i1,eins]+w2*allint[i2,eins]+w3*allint[i3,eins])*pointweg
-                        wid=w1*allwid[i1,eins]+w2*allwid[i2,eins]+w3*allwid[i3,eins]
-                        row=min(max(np.searchsorted(widths,wid)-1,0),len(widths)-2)
-                        up=(wid**2-widths[row]**2)/(widths[row+1]**2-widths[row]**2)
-                        up=min(max(up,0.0),1.0)
-                        xdam=(Bin-Bmin)/dB
-                        igdam=int(np.floor(xdam))
-                        frac=xdam-igdam
-                        #If it is outside the range
-                        if 0<=igdam<npoints:
-                            sketch[row,igdam]+=Iint*(1.0-frac)*(1.0-up)
-                            sketch[row+1,igdam]+=Iint*(1.0-frac)*up
-                        if 0<=igdam+1<npoints:
-                            sketch[row,igdam+1]+=Iint*frac*(1.0-up)
-                            sketch[row+1,igdam+1]+=Iint*frac*up
+        pointweg=(weight[i1]+weight[i2]+weight[i3])/3.0/tpoints
+        c2=0
+        c3=0
+        for c1 in range(ncol):
+            lab=labels[i1,c1]
+            if lab==empty:
+                break
+            #Same resonance in the three vertices. One that is lost in a vertex doesn't affect the others
+            while c2<ncol-1 and labels[i2,c2]<lab:
+                c2+=1
+            while c3<ncol-1 and labels[i3,c3]<lab:
+                c3+=1
+            if labels[i2,c2]!=lab or labels[i3,c3]!=lab:
+                continue
+            B1,B2,B3=allres[i1,c1],allres[i2,c2],allres[i3,c3]
+            I1,I2,I3=allint[i1,c1],allint[i2,c2],allint[i3,c3]
+            W1,W2,W3=allwid[i1,c1],allwid[i2,c2],allwid[i3,c3]
+            for i in range(numd):
+                for j in range(numd-i):
+                    k=numd-1-i-j
+                    w1=i/(numd-1)
+                    w2=j/(numd-1)
+                    w3=k/(numd-1)
+                    Bin=w1*B1+w2*B2+w3*B3
+                    Iint=w1*I1+w2*I2+w3*I3
+                    xdam=(Bin-Bmin)/dB
+                    igdam=int(np.floor(xdam))
+                    frac=xdam-igdam
+                    #Shared between two widths
+                    wid=w1*W1+w2*W2+w3*W3
+                    row=min(max(np.searchsorted(widths,wid)-1,0),len(widths)-2)
+                    up=(wid**2-widths[row]**2)/(widths[row+1]**2-widths[row]**2)
+                    up=min(max(up,0.0),1.0)
+                    #If it is outside the range
+                    if 0<=igdam<sketch.shape[1]:
+                        sketch[row,igdam]+=Iint*pointweg*(1.0-frac)*(1.0-up)
+                        sketch[row+1,igdam]+=Iint*pointweg*(1.0-frac)*up
+                    if 0<=igdam+1<sketch.shape[1]:
+                        sketch[row,igdam+1]+=Iint*pointweg*frac*(1.0-up)
+                        sketch[row+1,igdam+1]+=Iint*pointweg*frac*up
 
 def Trianglespec(partresult,Exp,Hpp,hulk,weight):
     '''
@@ -940,7 +970,7 @@ def Trianglespec(partresult,Exp,Hpp,hulk,weight):
     ----------
     
     partresult : list
-        Output of Omegaparal or Betaparal for each orientation: resonant fields, intensities and widths due to the strains.
+        Output of Omegaparal or Betaparal for each orientation: resonant fields, intensities, identity of the resonances and widths due to the strains.
     Exp : Class
         Container for the experimental conditions.
     Hpp : list
@@ -963,19 +993,19 @@ def Trianglespec(partresult,Exp,Hpp,hulk,weight):
     allres=np.zeros((nodes,mtrans),dtype=np.float64)
     allint=np.zeros((nodes,mtrans),dtype=np.float64)
     allwid=np.zeros((nodes,mtrans),dtype=np.float64)
-    ntrans=np.zeros(nodes,dtype=np.int32)
-    for ide,(Bv,Iv,Wv) in enumerate(partresult):
+    labels=np.full((nodes,mtrans),np.iinfo(np.int64).max,dtype=np.int64)
+    for ide,(Bv,Iv,Lv,Wv) in enumerate(partresult):
         na=len(Bv)
-        ntrans[ide]=na
         if na>0:
             allres[ide,:na]=Bv
             allint[ide,:na]=Iv
+            labels[ide,:na]=Lv
             allwid[ide,:na]=Wv
     Bmin=Exp.Frange[0]
     dB=(Exp.Frange[1]-Exp.Frange[0])/(Exp.Points-1)
     if not np.any(allwid):
         sketch=np.zeros(Exp.Points)
-        Caltriangle(sketch,Bmin,dB,allres,allint,ntrans,hulk,weight)
+        Caltriangle(sketch,Bmin,dB,allres,allint,labels,hulk,weight)
         #Convolution of the function to create the derivated spectrum
         return Voigtconv(sketch,dB,Hpp)
     #A line much wider than the field range is flat, so the widths are limited to three times the range
@@ -985,7 +1015,7 @@ def Trianglespec(partresult,Exp,Hpp,hulk,weight):
     rows=max(int(np.ceil(np.log(np.max(allwid)/first)/np.log(step))),0)+1
     widths=np.concatenate(([0.0],first*step**np.arange(rows)))
     sketch=np.zeros((len(widths),Exp.Points))
-    Caltrianglew(sketch,widths,Bmin,dB,allres,allint,allwid,ntrans,hulk,weight)
+    Caltrianglew(sketch,widths,Bmin,dB,allres,allint,allwid,labels,hulk,weight)
     return Voigtconv(sketch,dB,Hpp,widths)
 
 def Powder(Hamer,Expe,M=70,graph=True):  #Method ASG
@@ -1570,6 +1600,8 @@ def Betaparal(args):
         List of the resonant fields of the system.
     allesint : np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
+    labels : np.array
+        Identity of each resonance, from Nresinaw.
     widths : np.array
         Standard deviations in mT of the gaussian lines due to the strains.
     
@@ -1583,10 +1615,10 @@ def Betaparal(args):
     splines=cubichers(Blist1,Elist1,axis=0)
     Elist2=splines(Blist2)
     gzn=nx*gze[:,0]+ny*gze[:,1]+nz*gze[:,2]
-    resfield,intensy,widths=Nresinaw(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h4,gst,gzn)
+    resfield,intensy,labels,widths=Nresinaw(Blist2,Blist1,Elist2,Vlist1,dim,Freq,isx,isy,isz,nx,ny,nz,Temp,h4,gst,gzn)
     if len(resfield)>0:
         allesint=np.array(intensy,dtype=np.float64)
         resfield=np.array(resfield,dtype=np.float64)
-        return resfield,allesint,np.array(widths,dtype=np.float64)
+        return resfield,allesint,np.array(labels,dtype=np.int64),np.array(widths,dtype=np.float64)
     else:
-        return np.array([]),np.array([]),np.array([])
+        return np.array([]),np.array([]),np.array([],dtype=np.int64),np.array([])

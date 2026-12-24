@@ -1471,6 +1471,8 @@ def JNresina(Blist,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,Hpp,h2,hifi=Fal
         List of the intensity of the spectrum, evaluated in the resonant fields.
     ntrans : jax.np.array
         Zero dimensional array with the number of possible transitions related to the resonant fields.
+    labels : jxn.array
+        Identity of each resonance: pair of levels, number of resonances of the pair and position among them. The empty places have the maximum integer.
     '''
     iidx,jidx=jxn.triu_indices(dim,k=1)
     npairs=iidx.shape[0]
@@ -1545,7 +1547,12 @@ def JNresina(Blist,Elist,Vlist,dim,Freq,isx,isy,isz,nx,ny,nz,Tem,Hpp,h2,hifi=Fal
     eintensy=prob*gema*boltzm
     ffres=jxn.where(valid,rk,0.0)
     ffint=jxn.where(valid,eintensy,0.0)
-    return ffres,ffint,ntrans
+    #Identity of each resonance: pair of levels, number of resonances of the pair and position among them
+    count=jxn.sum(cross,axis=0)[pair]
+    place=(jxn.cumsum(cross,axis=0)-1)[fieldrange,pair]
+    labels=((ii*dim+jj).astype(jxn.int64)*1000+count)*1000+place
+    labels=jx.lax.stop_gradient(jxn.where(valid,labels,jxn.iinfo(jxn.int64).max))
+    return ffres,ffint,ntrans,labels
 
 def Meshtriangle():
     '''
@@ -1578,7 +1585,7 @@ def Meshtriangle():
 
 @partial(jx.jit, static_argnames=['points'])
 #@jx.checkpoint
-def JCaltriangle(Bmin,dB,allres,allint,transi,hulk,weight,points):
+def JCaltriangle(Bmin,dB,allres,allint,labels,hulk,weight,points):
     '''
     Creates a sketch spectrum using a barycentral mesh of triangles to calculate the contribution of the resonant fields and their intensities in the final spectrum. The result of this process is later convolute to generate the corrected EPR spectrum. Using the JAX framework, calculates multiple points at the same time with the function lax_scan and the Takeonetriangle wrap function.
     
@@ -1593,8 +1600,8 @@ def JCaltriangle(Bmin,dB,allres,allint,transi,hulk,weight,points):
         List of the resonant fields of the system.
     allint : jax.np.array
         List of the intensity of the spectrum, evaluated in the resonant fields.
-    transi : jax.np.array
-        List of the possible transitions between the energy levels, related to the resonant fields.
+    labels : jxn.array
+        Identity of each resonant field, with the shape of allres and in increasing order in each row: pair of levels, number of resonances of the pair and position among them. The empty places have the maximum integer.
     hulk : jax.np.arraynp.array
         Smaller convex poligon tha contains all the points require for the simulation.
     weight : jax.np.arraynp.array
@@ -1609,8 +1616,13 @@ def JCaltriangle(Bmin,dB,allres,allint,transi,hulk,weight,points):
     '''
     def Takeonetriangle(trindex,valid):
         i1,i2,i3=trindex[0],trindex[1],trindex[2]
-        B1,B2,B3=allres[i1],allres[i2],allres[i3]
-        I1,I2,I3=allint[i1],allint[i2],allint[i3]
+        #Same resonance in the three vertices. One that is lost in a vertex doesn't affect the others
+        lab=labels[i1]
+        c2=jxn.minimum(jxn.searchsorted(labels[i2],lab),lab.shape[0]-1)
+        c3=jxn.minimum(jxn.searchsorted(labels[i3],lab),lab.shape[0]-1)
+        same=(lab<jxn.iinfo(jxn.int64).max)&(labels[i2][c2]==lab)&(labels[i3][c3]==lab)&valid
+        B1,B2,B3=allres[i1],allres[i2][c2],allres[i3][c3]
+        I1,I2,I3=[jxn.where(same,I,0.0) for I in (allint[i1],allint[i2][c2],allint[i3][c3])]
         weig=(weight[i1]+weight[i2]+weight[i3])/3.0
         pointweg=weig/tpoints
         Bin=ww1*B1+ww2*B2+ww3*B3
@@ -1633,9 +1645,7 @@ def JCaltriangle(Bmin,dB,allres,allint,transi,hulk,weight,points):
         sketch1=jxn.zeros(points)
         sketch1=sketch1.at[vecl].add(Ilef)
         sketch1=sketch1.at[vecr].add(Irig)
-        n1,n2,n3=transi[i1],transi[i2],transi[i3]
-        taketrian=(n1==n2)&(n2==n3)&(n1>0)&valid
-        return jxn.where(taketrian,sketch1,jxn.zeros_like(sketch1))
+        return sketch1
     csize=200
     nreal=hulk.shape[0]
     pad=(csize-(nreal%csize))%csize
@@ -1855,8 +1865,8 @@ def JCalpowder(Hamer,Expe,iwas,jwas,kwas,weight,hulk,Nucl='None',hifi=False,ktra
     Bmin=Exp.Frange[0]
     ndev=jx.local_device_count() if ndev is None else int(ndev)
     P=dict(B=Blist1,h1=h1,hx=hzex,hy=hzey,hz=hzez,isx=isx,isy=isy,isz=isz,Freq=jxn.asarray(Exp.Freq,float),Temp=jxn.asarray(Exp.Temperature,float),Hpp=Ham.Hpp)
-    allres,allint,ntrans,K=Jorientblocks(P,iwas,jwas,kwas,dim,hifi,ktra,ndev)
-    sketch=JCaltriangle(Bmin,dB,allres,allint,ntrans,hulk,weight,Exp.Points)
+    allres,allint,ntrans,labels,K=Jorientblocks(P,iwas,jwas,kwas,dim,hifi,ktra,ndev)
+    sketch=JCaltriangle(Bmin,dB,allres,allint,labels,hulk,weight,Exp.Points)
     espectotal=JVoigtp(sketch,dB,Ham.Hpp)
     Blist2=jxn.linspace(Exp.Frange[0],Exp.Frange[1],Exp.Points)
     if info:
@@ -1884,7 +1894,7 @@ def Jlaxscanp(dim,K,hifi):
 def Jorientblocks(P,iwas,jwas,kwas,dim,hifi=False,ktra=None,ndev=None):
     '''
     Resonant fields and intensities for all the orientations, by blocks of csize orientations.
-    Common to JCalpowder and Jcalmulta. Returns allres, allint, ntrans and the K used.
+    Common to JCalpowder and Jcalmulta. Returns allres, allint, ntrans, labels and the K used.
     '''
     ndev=jx.local_device_count() if ndev is None else int(ndev)
     #Block size: max 32, min 8, for approx 3 GB
@@ -1901,12 +1911,12 @@ def Jorientblocks(P,iwas,jwas,kwas,dim,hifi=False,ktra=None,ndev=None):
     #Condition the process to have a K higher than the number of transitions
     while True:
         if ndev==1:
-            r,i,n=Jlaxscan(P,bi[0],bj[0],bk[0],dim=dim,K=K,hifi=hifi)
+            r,i,n,l=Jlaxscan(P,bi[0],bj[0],bk[0],dim=dim,K=K,hifi=hifi)
         else:
-            r,i,n=Jlaxscanp(dim,K,hifi)(P,bi,bj,bk)
-        r,i,n =r.reshape(-1,r.shape[-1])[:tlen],i.reshape(-1,i.shape[-1])[:tlen],n.reshape(-1)[:tlen]
+            r,i,n,l=Jlaxscanp(dim,K,hifi)(P,bi,bj,bk)
+        r,i,n,l=r.reshape(-1,r.shape[-1])[:tlen],i.reshape(-1,i.shape[-1])[:tlen],n.reshape(-1)[:tlen],l.reshape(-1,l.shape[-1])[:tlen]
         if isinstance(n,jx.core.Tracer) or int(jxn.max(n))<=K:
-            return r,i,n,K
+            return r,i,n,l,K
         K*=2
 
 
@@ -1916,7 +1926,7 @@ def estimatek(P,nx,ny,nz,dim,hifi,csize=16,nsample=256,margin=1.5):
     nmax=0.0
     for s in range(0,len(idx),csize):
         sl=idx[s:s+csize]
-        _,_,nt=makeoneori(P,nx[sl],ny[sl],nz[sl],dim=dim,K=1,hifi=hifi)
+        _,_,nt,_=makeoneori(P,nx[sl],ny[sl],nz[sl],dim=dim,K=1,hifi=hifi)
         nmax=max(nmax,float(jxn.max(nt)))
     return int(np.ceil(nmax*margin))+4
 
@@ -2222,7 +2232,7 @@ def Calresonant(Hamer,Expe,Nucl='None',diagram=False,hifi=False,ktra=None,info=F
     dB=(Exp.Frange[1]-Exp.Frange[0])/(Exp.Points-1)
     Bmin=Exp.Frange[0]
     Elist,Vlist,h2=JPadaptarray(Blist1,h1,hzex,hzey,hzez,nx,ny,nz,hifi)
-    resfield,intensy,ntrans=JNresina(Blist1,Elist,Vlist,dim,Exp.Freq,isx,isy,isz,nx,ny,nz,Exp.Temperature,Ham.Hpp,h2,hifi=hifi,ktra=ktra,mw=mdir)
+    resfield,intensy,ntrans,_=JNresina(Blist1,Elist,Vlist,dim,Exp.Freq,isx,isy,isz,nx,ny,nz,Exp.Temperature,Ham.Hpp,h2,hifi=hifi,ktra=ktra,mw=mdir)
     #FFT convolution as in JPowder
     n=Exp.Points
     npad=2*n
@@ -2755,8 +2765,8 @@ def Jcalmulta(maham,Expe,Nucl1='None',Nucl2='None',M=70,hifi=False,ktra=None,nde
         dB=(Exp1.Frange[1]-Exp1.Frange[0])/(Exp1.Points-1)
         Bmin=Exp1.Frange[0]
         P=dict(B=Blist1,h1=h1,hx=hzex,hy=hzey,hz=hzez,isx=stodx,isy=stody,isz=stodz,Freq=jxn.asarray(Exp1.Freq,float),Temp=jxn.asarray(Exp1.Temperature,float),Hpp=Ham1.Hpp)
-        allres,allint,ntrans,K=Jorientblocks(P,iwas,jwas,kwas,dim,hifi,ktra,ndev)
-        sketch=JCaltriangle(Bmin,dB,allres,allint,ntrans,hulk,weight,Exp1.Points)
+        allres,allint,ntrans,labels,K=Jorientblocks(P,iwas,jwas,kwas,dim,hifi,ktra,ndev)
+        sketch=JCaltriangle(Bmin,dB,allres,allint,labels,hulk,weight,Exp1.Points)
         specs=JVoigtp(sketch,dB,Ham1.Hpp)
         fielde=jxn.linspace(Exp1.Frange[0],Exp1.Frange[1],Exp1.Points)
     return fielde,specs
@@ -3050,7 +3060,7 @@ def Jcalmusic(maham,Expe,Nucl1='None',Nucl2='None',hifi=False):
         hze=nx*hzex+ny*hzey+nz*hzez
         Blist1=jxn.linspace(frange0,Exp1.Frange[1],500)
         Elist,Vlist,h2=JPadaptarray(Blist1,h1,hzex,hzey,hzez,nx,ny,nz,hifi)
-        resfield,intensy,_=JNresina(Blist1,Elist,Vlist,dim,Exp1.Freq,stodx,stody,stodz,nx,ny,nz,
+        resfield,intensy,_,_=JNresina(Blist1,Elist,Vlist,dim,Exp1.Freq,stodx,stody,stodz,nx,ny,nz,
                                     Exp1.Temperature,Ham1.Hpp,h2,hifi=hifi,mw=mdir)
         fielde=jxn.linspace(Exp1.Frange[0],Exp1.Frange[1],Exp1.Points)
         specs=Jevoigt(resfield,intensy,fielde,Ham1.Hpp)
